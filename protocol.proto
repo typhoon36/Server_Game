@@ -38,7 +38,7 @@ message Vector3 {
   float z = 3;
 }
 
-// [이동 동기화] 유니티 -> 서버: "내 위치는 여기예요" (서버는 이 값을 방의 칠판에 적습니다)
+// [이동 동기화] 유니티 -> 서버: "내 위치는 여기예요" (서버는 검증한 뒤 방의 칠판에 적습니다)
 message MoveSync {
   // 움직인 캐릭터의 플레이어 번호입니다. (서버는 이 값을 믿지 않고 토큰으로 확인한 번호를 씁니다)
   int64 player_id = 1;
@@ -74,8 +74,14 @@ message PlayerLeave {
   int64 player_id = 1;
 }
 
+// [새로 추가] [위치 보정] 서버 -> 특정 한 명의 유니티: "너 위치 이상해! 이 좌표로 돌아가!"
+message PositionCorrection {
+  // 서버가 정상이라고 확인한 마지막 좌표입니다. 유니티는 내 캐릭터를 이 좌표로 강제 이동시킵니다.
+  Vector3 position = 1;
+}
+
 // [서버 패킷 포장지] 서버 -> 유니티로 가는 모든 패킷은 이 포장지에 담깁니다.
-// oneof = "아래 3가지 중 딱 하나만 들어 있다"는 뜻입니다. 유니티는 무엇이 들어 있는지 보고 처리합니다.
+// oneof = "아래 4가지 중 딱 하나만 들어 있다"는 뜻입니다. 유니티는 무엇이 들어 있는지 보고 처리합니다.
 message ServerMessage {
   oneof payload {
     // 방 전체 위치 목록입니다.
@@ -84,5 +90,7 @@ message ServerMessage {
     PlayerEnter enter = 2;
     // 플레이어 퇴장 알림입니다.
     PlayerLeave leave = 3;
+    // [새로 추가] 위치 강제 보정 명령입니다. (치트가 의심되는 본인에게만 보냅니다)
+    PositionCorrection correction = 4;
   }
 }

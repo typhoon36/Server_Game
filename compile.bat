@@ -9,7 +9,7 @@ rem 이 배치 파일이 있는 폴더(GameServer)로 작업 위치를 옮깁니
 cd /d "%~dp0"
 
 rem [수정 필요] 유니티 프로젝트의 Assets\Scripts\Protocol 폴더 경로를 적으세요.
-set "UNITY_OUT=C:\Users\strom\Desktop\Unity\MobileGame\Assets\Scripts\Protocol"
+set "UNITY_OUT=C:\Users\strom\Desktop\mobile_game\Assets\Scripts\Protocol"
 
 rem protoc 번역기가 설치되어 있는지 확인합니다.
 where protoc >nul 2>nul
