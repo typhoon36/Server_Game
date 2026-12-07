@@ -1,0 +1,75 @@
+# ============================================================
+#  docker-compose.yml : PostgreSQL(유저 저장)과 Redis(토큰 저장)를 한 번에 실행합니다.
+#  사용법: 이 파일이 있는 폴더에서 터미널에 docker-compose up -d 를 입력합니다.
+#  주의: 아래 비밀번호는 "내 PC 개발용"입니다. 상용 서버에서는 반드시 길고 복잡한 값으로 바꾸세요.
+# ============================================================
+
+# 실행할 프로그램(컨테이너) 목록입니다.
+services:
+
+  # ---------- PostgreSQL : 유저 정보를 영구 저장하는 데이터베이스 ----------
+  postgres:
+    # 사용할 프로그램 이미지입니다. (16 버전, 용량이 작은 alpine 판)
+    image: postgres:16-alpine
+    # 컨테이너 이름입니다. (아래 확인 명령어에서 이 이름을 씁니다)
+    container_name: gameserver-postgres
+    # 컴퓨터가 재부팅되거나 오류로 꺼져도 자동으로 다시 켭니다. (직접 stop 한 경우는 제외)
+    restart: unless-stopped
+    # 데이터베이스 초기 설정값입니다.
+    environment:
+      # 만들 데이터베이스 이름입니다.
+      POSTGRES_DB: gamedb
+      # 접속할 사용자 이름입니다.
+      POSTGRES_USER: gameuser
+      # 접속 비밀번호입니다. (개발용)
+      POSTGRES_PASSWORD: devpassword1234
+    # 포트 연결입니다. "내PC:컨테이너" 형식이며, 앞에 127.0.0.1 을 붙여 내 PC 안에서만 접속되게 막습니다.
+    ports:
+      - "127.0.0.1:5432:5432"
+    # 데이터를 저장할 공간입니다. 컨테이너를 지워도 gameserver-pgdata 에 데이터가 남습니다.
+    volumes:
+      - gameserver-pgdata:/var/lib/postgresql/data
+    # 건강 상태 검사입니다. DB가 실제로 일할 준비가 되었는지 5초마다 확인합니다.
+    healthcheck:
+      # pg_isready 는 "DB가 접속을 받을 수 있나요?"를 묻는 명령입니다.
+      test: ["CMD-SHELL", "pg_isready -U gameuser -d gamedb"]
+      # 검사 간격입니다.
+      interval: 5s
+      # 한 번 검사에 기다려 주는 시간입니다.
+      timeout: 3s
+      # 몇 번 연속 실패하면 "비정상"으로 볼지 정합니다.
+      retries: 10
+
+  # ---------- Redis : 세션 토큰과 만료 시간(TTL)을 저장하는 초고속 저장소 ----------
+  redis:
+    # 사용할 프로그램 이미지입니다. (7 버전, alpine 판)
+    image: redis:7-alpine
+    # 컨테이너 이름입니다.
+    container_name: gameserver-redis
+    # 자동 재시작 설정입니다.
+    restart: unless-stopped
+    # 실행 명령입니다. appendonly yes 는 데이터를 파일에도 기록해 Redis 를 껐다 켜도 토큰이 남게 하고, requirepass 는 비밀번호를 겁니다.
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "devredis1234"]
+    # 포트 연결입니다. 마찬가지로 내 PC 안에서만 접속되게 합니다.
+    ports:
+      - "127.0.0.1:6379:6379"
+    # 데이터를 저장할 공간입니다.
+    volumes:
+      - gameserver-redisdata:/data
+    # 건강 상태 검사입니다.
+    healthcheck:
+      # ping 을 보내 pong 이 오는지 확인합니다.
+      test: ["CMD-SHELL", "redis-cli -a devredis1234 --no-auth-warning ping"]
+      # 검사 간격입니다.
+      interval: 5s
+      # 한 번 검사에 기다려 주는 시간입니다.
+      timeout: 3s
+      # 연속 실패 허용 횟수입니다.
+      retries: 10
+
+# 데이터를 영구 보관할 저장 공간 목록입니다.
+volumes:
+  # PostgreSQL 데이터 보관소입니다.
+  gameserver-pgdata:
+  # Redis 데이터 보관소입니다.
+  gameserver-redisdata:
