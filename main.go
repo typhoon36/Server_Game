@@ -3,18 +3,24 @@ package main
 
 // 이 코드에서 가져다 쓸 도구(라이브러리) 목록입니다.
 import (
-	"crypto/rand"  // 예측 불가능한 진짜 무작위 값을 만드는 도구입니다. (토큰 생성용, Go 기본 내장)
-	"encoding/hex" // 바이트 데이터를 읽기 쉬운 16진수 글자로 바꾸는 도구입니다. (Go 기본 내장)
-	"io"           // 데이터를 읽는 기본 도구입니다.
-	"log"          // 화면(터미널)에 기록을 남기는 도구입니다.
-	"math"         // 수학 도구입니다. (좌표 검사, 거리 계산용, Go 기본 내장)
-	"net/http"     // 웹 서버(HTTP)를 만드는 기본 도구입니다.
-	"os"           // 운영체제 환경변수를 읽는 도구입니다. (서버 주소 설정용, Go 기본 내장)
-	"strings"      // 글자를 다듬고 비교하는 도구입니다. (Authorization 헤더 해석용, Go 기본 내장)
-	"sync"         // 여러 접속이 동시에 같은 데이터를 건드릴 때 줄 세우는 도구입니다.
-	"time"         // 시간(타이머, 제한시간, 토큰 만료 등)을 다루는 도구입니다.
+	"context"       // 작업에 "제한시간"을 걸어 주는 도구입니다. (DB가 멈춰도 서버가 무한정 기다리지 않게 함, Go 기본 내장)
+	"crypto/rand"   // 예측 불가능한 진짜 무작위 값을 만드는 도구입니다. (토큰 생성용, Go 기본 내장)
+	"database/sql"  // 데이터베이스를 다루는 Go 표준 도구입니다. (Go 기본 내장)
+	"encoding/hex"  // 바이트 데이터를 읽기 쉬운 16진수 글자로 바꾸는 도구입니다. (Go 기본 내장)
+	"errors"        // 오류의 종류를 비교하는 도구입니다. (Go 기본 내장)
+	"io"            // 데이터를 읽는 기본 도구입니다.
+	"log"           // 화면(터미널)에 기록을 남기는 도구입니다.
+	"math"          // 수학 도구입니다. (좌표 검사, 거리 계산용, Go 기본 내장)
+	"net/http"      // 웹 서버(HTTP)를 만드는 기본 도구입니다.
+	"os"            // 운영체제 환경변수를 읽는 도구입니다. (서버 주소, DB 접속 정보 설정용)
+	"strconv"       // 숫자와 글자를 서로 바꾸는 도구입니다. (Redis 키 이름 만들기용, Go 기본 내장)
+	"strings"       // 글자를 다듬고 비교하는 도구입니다. (Authorization 헤더 해석용, Go 기본 내장)
+	"sync"          // 여러 접속이 동시에 같은 데이터를 건드릴 때 줄 세우는 도구입니다.
+	"time"          // 시간(타이머, 제한시간, 토큰 만료 등)을 다루는 도구입니다.
 
+	_ "github.com/lib/pq"              // PostgreSQL 연결 드라이버입니다. (이름 앞의 _ 는 "직접 부르지 않고 database/sql 에 등록만 한다"는 뜻입니다)
 	"github.com/gorilla/websocket"     // 실시간 통신(WebSocket) 외부 라이브러리입니다.
+	"github.com/redis/go-redis/v9"     // Redis 연결 외부 라이브러리입니다.
 	"google.golang.org/protobuf/proto" // 패킷 포장/개봉 외부 라이브러리입니다.
 )
 
@@ -37,28 +43,193 @@ const (
 	correctionCooldown = 200 * time.Millisecond // [안티치트] 위치 보정 패킷을 보내는 최소 간격입니다.
 	maxViolations      = 50                     // [안티치트] 연속으로 이만큼 거절되면 서버가 접속을 끊습니다.
 
-	tokenTTL           = 1 * time.Hour          // [보안] 세션 토큰의 유효 시간입니다. (24시간으로 하려면 24 * time.Hour. 만료 테스트 땐 30 * time.Second)
-	tokenCleanInterval = 5 * time.Minute        // [보안] 만료된 토큰을 장부에서 청소하는 간격입니다.
-	allowQueryToken    = true                   // [보안] true 면 헤더가 없을 때 ?token=... 방식도 허용합니다. 상용 배포 때는 false 로 바꾸세요.
-	defaultListenAddr  = ":8080"                // 서버가 접속을 기다릴 기본 주소입니다. 클라우드에서는 환경변수로 127.0.0.1:8080 을 지정하세요.
+	tokenTTL          = 1 * time.Hour // [보안] 세션 토큰의 유효 시간입니다. Redis 가 이 시간이 지나면 토큰을 자동으로 지웁니다. (만료 테스트 땐 30 * time.Second)
+	allowQueryToken   = true          // [보안] true 면 헤더가 없을 때 ?token=... 방식도 허용합니다. 상용 배포 때는 false 로 바꾸세요.
+	defaultListenAddr = ":8080"       // 서버가 접속을 기다릴 기본 주소입니다. 클라우드에서는 환경변수로 127.0.0.1:8080 을 지정하세요.
+
+	dbTimeout     = 3 * time.Second // [DB] DB/Redis 작업 1번에 기다려 주는 최대 시간입니다. 넘기면 포기하고 503 을 돌려줍니다.
+	startupWait   = 30 * time.Second // [DB] 서버 시작 때 DB/Redis 가 준비되기를 기다려 주는 최대 시간입니다.
+	startupRetry  = 2 * time.Second  // [DB] 시작 때 연결에 실패하면 다시 시도하는 간격입니다.
+
+	defaultDatabaseURL = "postgres://gameuser:devpassword1234@127.0.0.1:5432/gamedb?sslmode=disable" // [DB] PostgreSQL 접속 주소 기본값입니다. (docker-compose.yml 의 값과 같습니다)
+	defaultRedisAddr   = "127.0.0.1:6379"                                                              // [DB] Redis 접속 주소 기본값입니다.
+	defaultRedisPass   = "devredis1234"                                                                // [DB] Redis 비밀번호 기본값입니다. (개발용, 상용에서는 환경변수로 바꾸세요)
 )
 
-// ===================== 유저 장부 (로그인 정보) =====================
+// ===================== 저장소(PostgreSQL, Redis) =====================
 
-// 유저 한 명의 로그인 기록 양식입니다.
-type PlayerRecord struct {
-	PlayerID     int64     // 이 유저의 플레이어 번호입니다.
-	SessionToken string    // 이 유저에게 발급된 현재 입장 팔찌(토큰)입니다.
-	ExpiresAt    time.Time // [보안] 이 토큰이 만료되는 시각입니다. 이 시각이 지나면 토큰은 무효입니다.
+// 서버 전체에서 공유하는 저장소 연결입니다. (서버 시작 때 initStorage 가 채웁니다)
+var (
+	db  *sql.DB       // PostgreSQL 연결 통로입니다. (유저 영구 저장용, 내부적으로 여러 연결을 알아서 관리합니다)
+	rdb *redis.Client // Redis 연결 통로입니다. (세션 토큰 저장용)
+)
+
+// 환경변수 값을 읽고, 비어 있으면 기본값을 돌려주는 도우미 함수입니다.
+func getEnv(name, fallback string) string {
+	value := os.Getenv(name) // 환경변수 값을 읽습니다.
+	// 비어 있다면
+	if value == "" {
+		return fallback // 기본값을 돌려줍니다.
+	}
+	return value // 설정된 값을 돌려줍니다.
 }
 
-// 로그인한 유저 정보를 보관하는 변수 묶음입니다.
-var (
-	playersMutex  sync.Mutex                 // 유저 장부를 한 번에 한 명씩만 고치게 하는 "열쇠"입니다.
-	devicePlayers = map[string]*PlayerRecord{} // 기기ID -> 유저 기록(번호+토큰+만료시각)을 적어 두는 장부입니다.
-	tokenOwners   = map[string]*PlayerRecord{} // 토큰 -> 그 토큰의 주인 기록을 적어 두는 "팔찌 확인용" 장부입니다. (같은 기록을 가리킵니다)
-	nextPlayerID  int64                  = 1 // 다음 신규 유저에게 줄 번호입니다. 1부터 시작합니다.
-)
+// Redis 에서 "토큰 -> 플레이어 번호"를 저장하는 열쇠 이름을 만듭니다. (예: token:abcd1234...)
+func tokenKey(token string) string {
+	return "token:" + token // 접두어 token: 을 붙입니다.
+}
+
+// Redis 에서 "플레이어 번호 -> 현재 토큰"을 저장하는 열쇠 이름을 만듭니다. (예: player_token:7)
+func playerTokenKey(playerID int64) string {
+	return "player_token:" + strconv.FormatInt(playerID, 10) // 숫자를 글자로 바꿔 접두어 뒤에 붙입니다.
+}
+
+// PostgreSQL 과 Redis 에 연결하고, 유저 테이블을 자동으로 만드는 함수입니다. (서버 시작 때 1번 실행)
+func initStorage() {
+	// ---------- 1) PostgreSQL 연결 ----------
+	databaseURL := getEnv("DATABASE_URL", defaultDatabaseURL) // 접속 주소를 정합니다. (환경변수 우선)
+	var err error                                              // 오류를 담을 변수입니다.
+	db, err = sql.Open("postgres", databaseURL)               // 연결 통로를 만듭니다. (이 시점에는 아직 실제로 접속하지 않습니다)
+	// 통로 만들기부터 실패했다면
+	if err != nil {
+		log.Fatal("PostgreSQL 설정 오류: ", err) // 이유를 기록하고 서버를 종료합니다.
+	}
+	db.SetMaxOpenConns(20)                  // 동시에 열어 둘 수 있는 DB 연결의 최대 개수입니다.
+	db.SetMaxIdleConns(5)                   // 놀고 있어도 유지해 둘 연결 개수입니다.
+	db.SetConnMaxLifetime(30 * time.Minute) // 연결 하나를 최대 30분까지만 쓰고 새로 만듭니다.
+
+	deadline := time.Now().Add(startupWait) // "여기까지만 기다린다"는 마감 시각입니다.
+	// 마감 전까지 반복해서 접속을 시도합니다. (DB 컨테이너가 아직 켜지는 중일 수 있습니다)
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), dbTimeout) // 이번 시도의 제한시간을 정합니다.
+		err = db.PingContext(ctx)                                           // "접속 가능한가요?" 하고 한 번 두드려 봅니다.
+		cancel()                                                            // 제한시간 장치를 정리합니다.
+		// 접속에 성공했다면
+		if err == nil {
+			break // 반복을 끝냅니다.
+		}
+		// 마감 시각이 지났다면
+		if time.Now().After(deadline) {
+			log.Fatal("PostgreSQL 에 연결할 수 없습니다. docker-compose up -d 를 실행했는지 확인하세요: ", err) // 안내하고 종료합니다.
+		}
+		log.Println("PostgreSQL 준비를 기다리는 중...") // 기다린다고 알립니다.
+		time.Sleep(startupRetry)                         // 잠시 쉬었다가 다시 시도합니다.
+	}
+	log.Println("PostgreSQL 연결 성공") // 성공을 알립니다.
+
+	// ---------- 2) 유저 테이블 자동 생성 (Auto-Migration) ----------
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // 테이블 생성에 줄 제한시간입니다.
+	defer cancel()                                                           // 함수가 끝나면 제한시간 장치를 정리합니다.
+	// 테이블이 없을 때만 만드는 SQL 입니다. (이미 있으면 아무 일도 하지 않으므로 서버를 몇 번 켜도 안전합니다)
+	_, err = db.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS players (
+			id            BIGSERIAL    PRIMARY KEY,
+			device_id     VARCHAR(128) NOT NULL UNIQUE,
+			created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+			last_login_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+		)`)
+	// 테이블 생성에 실패했다면
+	if err != nil {
+		log.Fatal("players 테이블 생성 실패: ", err) // 이유를 기록하고 종료합니다.
+	}
+	log.Println("players 테이블 준비 완료") // 성공을 알립니다.
+
+	// ---------- 3) Redis 연결 ----------
+	rdb = redis.NewClient(&redis.Options{
+		Addr:     getEnv("REDIS_ADDR", defaultRedisAddr),         // Redis 주소입니다.
+		Password: getEnv("REDIS_PASSWORD", defaultRedisPass),     // Redis 비밀번호입니다.
+	})
+	deadline = time.Now().Add(startupWait) // Redis 용 마감 시각을 새로 정합니다.
+	// 마감 전까지 반복해서 접속을 시도합니다.
+	for {
+		pingCtx, pingCancel := context.WithTimeout(context.Background(), dbTimeout) // 이번 시도의 제한시간입니다.
+		err = rdb.Ping(pingCtx).Err()                                               // 두드려 봅니다.
+		pingCancel()                                                                // 제한시간 장치를 정리합니다.
+		// 성공했다면
+		if err == nil {
+			break // 반복을 끝냅니다.
+		}
+		// 마감이 지났다면
+		if time.Now().After(deadline) {
+			log.Fatal("Redis 에 연결할 수 없습니다. docker-compose up -d 를 실행했는지 확인하세요: ", err) // 안내하고 종료합니다.
+		}
+		log.Println("Redis 준비를 기다리는 중...") // 기다린다고 알립니다.
+		time.Sleep(startupRetry)                   // 잠시 쉽니다.
+	}
+	log.Println("Redis 연결 성공") // 성공을 알립니다.
+}
+
+// 기기 ID 로 유저를 찾고, 없으면 새로 가입시켜서 플레이어 번호를 돌려주는 함수입니다.
+func getOrCreatePlayer(ctx context.Context, deviceID string) (int64, error) {
+	var playerID int64 // 결과 번호를 담을 변수입니다.
+	// INSERT 를 시도하되, 이미 같은 기기 ID 가 있으면(ON CONFLICT) 새로 만들지 않고 마지막 로그인 시각만 갱신합니다.
+	// 두 경우 모두 RETURNING id 로 번호를 돌려받습니다. (한 줄로 처리되므로 동시에 로그인해도 중복 가입이 생기지 않습니다)
+	err := db.QueryRowContext(ctx,
+		`INSERT INTO players (device_id) VALUES ($1)
+		 ON CONFLICT (device_id) DO UPDATE SET last_login_at = NOW()
+		 RETURNING id`,
+		deviceID, // $1 자리에 들어갈 값입니다. (값을 SQL 글자에 직접 붙이지 않아 SQL 주입 공격을 막습니다)
+	).Scan(&playerID) // 돌려받은 번호를 변수에 담습니다.
+	return playerID, err // 번호와 오류를 돌려줍니다.
+}
+
+// 추측이 불가능한 무작위 세션 토큰(입장 팔찌)을 만드는 함수입니다.
+func generateToken() (string, error) {
+	buf := make([]byte, 16) // 16바이트(128비트)짜리 빈 상자를 준비합니다.
+	// 운영체제가 제공하는 안전한 무작위 값으로 상자를 채웁니다.
+	if _, err := rand.Read(buf); err != nil {
+		return "", err // 실패하면 오류를 돌려줍니다.
+	}
+	return hex.EncodeToString(buf), nil // 읽기 쉬운 32글자 16진수 문자열로 바꿔 돌려줍니다.
+}
+
+// 새 토큰을 Redis 에 저장하고(만료시간 포함), 이 유저의 옛 토큰은 지우는 함수입니다.
+func issueToken(ctx context.Context, playerID int64) (string, error) {
+	token, err := generateToken() // 새 토큰을 만듭니다.
+	// 토큰 생성에 실패했다면
+	if err != nil {
+		return "", err // 오류를 돌려줍니다.
+	}
+
+	// 이 유저에게 이미 발급된 옛 토큰이 있는지 Redis 에서 찾아봅니다.
+	oldToken, err := rdb.Get(ctx, playerTokenKey(playerID)).Result()
+	// 오류가 났는데 "없음(redis.Nil)"이 아니라 진짜 오류라면
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return "", err // 오류를 돌려줍니다.
+	}
+
+	// 여러 명령을 "한 묶음"으로 보내는 트랜잭션 파이프라인을 준비합니다. (중간에 끊겨 반쪽만 저장되는 일을 막습니다)
+	pipe := rdb.TxPipeline()
+	// 옛 토큰이 있었다면
+	if oldToken != "" {
+		pipe.Del(ctx, tokenKey(oldToken)) // 옛 팔찌를 즉시 무효로 만듭니다. (재로그인 시 항상 새 팔찌만 유효)
+	}
+	// 형태: SET token:<토큰> <플레이어번호> EX <만료초> 와 같습니다. 시간이 지나면 Redis 가 자동으로 지웁니다.
+	pipe.Set(ctx, tokenKey(token), playerID, tokenTTL)
+	// "이 유저의 현재 토큰은 이것"이라는 역방향 기록도 같은 만료시간으로 저장합니다.
+	pipe.Set(ctx, playerTokenKey(playerID), token, tokenTTL)
+	// 묶음을 한 번에 실행합니다.
+	if _, err := pipe.Exec(ctx); err != nil {
+		return "", err // 실패하면 오류를 돌려줍니다.
+	}
+	return token, nil // 새 토큰을 돌려줍니다.
+}
+
+// [보안] 토큰이 Redis 에 있는지(= 아직 만료되지 않았는지) 확인하고, 주인의 플레이어 번호를 돌려주는 함수입니다.
+// 돌려주는 값: (플레이어 번호, 유효 여부, 저장소 오류). 오류가 있으면 "유효/무효"를 판단할 수 없다는 뜻입니다.
+func validateToken(ctx context.Context, token string) (int64, bool, error) {
+	// Redis 에서 토큰에 적힌 플레이어 번호를 숫자로 읽어 옵니다.
+	playerID, err := rdb.Get(ctx, tokenKey(token)).Int64()
+	// 키가 없다면 (가짜 토큰이거나 이미 만료되어 Redis 가 지운 경우)
+	if errors.Is(err, redis.Nil) {
+		return 0, false, nil // 무효입니다. (오류는 아닙니다)
+	}
+	// 그 밖의 오류라면 (Redis 가 꺼져 있는 경우 등)
+	if err != nil {
+		return 0, false, err // 판단 불가이므로 오류를 돌려줍니다.
+	}
+	return playerID, true, nil // 유효합니다.
+}
 
 // ===================== 접속자(Client) =====================
 
@@ -503,69 +674,6 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
 
-// ===================== 토큰 생성·검증 =====================
-
-// 추측이 불가능한 무작위 세션 토큰(입장 팔찌)을 만드는 함수입니다.
-func generateToken() (string, error) {
-	buf := make([]byte, 16) // 16바이트(128비트)짜리 빈 상자를 준비합니다.
-	// 운영체제가 제공하는 안전한 무작위 값으로 상자를 채웁니다.
-	if _, err := rand.Read(buf); err != nil {
-		return "", err // 실패하면 오류를 돌려줍니다.
-	}
-	return hex.EncodeToString(buf), nil // 읽기 쉬운 32글자 16진수 문자열로 바꿔 돌려줍니다.
-}
-
-// [보안] 토큰이 유효한지(장부에 있고 만료되지 않았는지) 확인하고, 유효하면 주인의 플레이어 번호를 돌려주는 함수입니다.
-func validateToken(token string) (int64, bool) {
-	playersMutex.Lock()         // 장부를 읽는 동안 열쇠를 잠급니다.
-	defer playersMutex.Unlock() // 함수가 끝나면 자동으로 풉니다.
-
-	record, ok := tokenOwners[token] // 장부에서 이 토큰의 주인 기록을 찾습니다.
-	// 장부에 없는 토큰(가짜이거나 이미 새 토큰으로 교체됨)이라면
-	if !ok {
-		return 0, false // 무효입니다.
-	}
-	// 만료 시각이 지났다면
-	if time.Now().After(record.ExpiresAt) {
-		delete(tokenOwners, token) // 만료된 토큰을 장부에서 지웁니다.
-		// 이 기록이 아직 같은 토큰을 들고 있다면
-		if record.SessionToken == token {
-			record.SessionToken = "" // 기록에서도 토큰을 비웁니다.
-		}
-		return 0, false // 무효입니다.
-	}
-	return record.PlayerID, true // 유효하다면 주인의 번호를 돌려줍니다.
-}
-
-// [보안] 만료된 토큰을 주기적으로 장부에서 청소하는 고루틴입니다. (프로그램 시작 시 한 번 실행됩니다)
-func tokenJanitor() {
-	ticker := time.NewTicker(tokenCleanInterval) // 청소 시간마다 울리는 알람을 만듭니다.
-	defer ticker.Stop()                          // 함수가 끝나면 알람을 끕니다.
-	// 영원히 반복합니다.
-	for range ticker.C {
-		now := time.Now()    // 지금 시각을 기록합니다.
-		removed := 0         // 지운 개수를 셉니다.
-		playersMutex.Lock()  // 장부를 고치기 위해 열쇠를 잠급니다.
-		// 팔찌 장부의 모든 항목을 살펴봅니다.
-		for token, record := range tokenOwners {
-			// 만료되었다면
-			if now.After(record.ExpiresAt) {
-				delete(tokenOwners, token) // 장부에서 지웁니다.
-				// 기록이 아직 같은 토큰을 들고 있다면
-				if record.SessionToken == token {
-					record.SessionToken = "" // 기록에서도 비웁니다.
-				}
-				removed++ // 지운 개수를 올립니다.
-			}
-		}
-		playersMutex.Unlock() // 열쇠를 풉니다.
-		// 지운 것이 있다면
-		if removed > 0 {
-			log.Printf("[보안] 만료된 토큰 %d 개를 정리했습니다.", removed) // 기록을 남깁니다.
-		}
-	}
-}
-
 // [보안] 웹소켓 접속 요청에서 토큰을 꺼내는 함수입니다.
 // 1순위: Authorization: Bearer <토큰> 헤더 / 2순위(헤더가 아예 없을 때만, 허용 시): 주소의 ?token=... 값
 func extractToken(r *http.Request) string {
@@ -640,39 +748,31 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		res.Success = false                   // 실패로 표시합니다.
 		res.Message = "디바이스 ID가 너무 깁니다" // 실패 이유를 적습니다.
 	} else {
-		// 새 입장 팔찌(세션 토큰)를 만듭니다. (열쇠를 잠그기 전에 미리 만들어 열쇠를 오래 쥐지 않게 합니다)
-		token, tokenErr := generateToken()
-		// 토큰 생성에 실패했다면
-		if tokenErr != nil {
-			// 서버 내부 오류라고 알려 줍니다.
-			http.Error(w, "토큰 생성 실패", http.StatusInternalServerError)
+		// DB 와 Redis 작업 전체에 줄 제한시간을 정합니다. (저장소가 멈춰도 요청이 무한정 매달리지 않게 합니다)
+		ctx, cancel := context.WithTimeout(r.Context(), dbTimeout)
+		defer cancel() // 함수가 끝나면 제한시간 장치를 정리합니다.
+
+		// [PostgreSQL] 기기 ID 로 유저를 찾거나, 처음 보는 기기면 새로 가입시켜 플레이어 번호를 받습니다.
+		playerID, dbErr := getOrCreatePlayer(ctx, req.DeviceId)
+		// DB 작업에 실패했다면
+		if dbErr != nil {
+			log.Println("[DB] 유저 조회/가입 실패:", dbErr) // 서버 화면에 이유를 기록합니다.
+			// 유니티가 재시도하도록 "일시적으로 사용 불가(503)"를 돌려줍니다. (401 이 아니므로 유니티가 토큰을 버리지 않습니다)
+			http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable)
 			return // 함수를 끝냅니다.
 		}
 
-		// 유저 장부를 고치는 동안 다른 접속이 끼어들지 못하게 열쇠를 잠급니다.
-		playersMutex.Lock()
-		// 이미 가입한 기기인지 장부에서 찾아봅니다.
-		record, exists := devicePlayers[req.DeviceId]
-		// 처음 보는 기기라면
-		if !exists {
-			// 새 플레이어 번호를 배정한 기록을 만듭니다.
-			record = &PlayerRecord{PlayerID: nextPlayerID}
-			devicePlayers[req.DeviceId] = record // 기기ID 장부에 기록합니다.
-			nextPlayerID++                       // 다음 사람을 위해 번호를 1 올립니다.
+		// [Redis] 새 토큰을 만들어 만료시간(TTL)과 함께 저장하고, 이 유저의 옛 토큰은 지웁니다.
+		token, tokenErr := issueToken(ctx, playerID)
+		// 토큰 저장에 실패했다면
+		if tokenErr != nil {
+			log.Println("[Redis] 토큰 발급 실패:", tokenErr) // 서버 화면에 이유를 기록합니다.
+			http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable) // 503 을 돌려줍니다.
+			return // 함수를 끝냅니다.
 		}
-		// 이전에 발급한 토큰이 남아 있다면
-		if record.SessionToken != "" {
-			delete(tokenOwners, record.SessionToken) // 옛 팔찌는 무효로 만듭니다. (재로그인 시 항상 새 팔찌 사용)
-		}
-		record.SessionToken = token                 // 유저 기록에 새 토큰을 적습니다.
-		record.ExpiresAt = time.Now().Add(tokenTTL) // [보안] 만료 시각을 "지금 + 유효 시간"으로 정합니다.
-		tokenOwners[token] = record                 // 팔찌 확인용 장부에도 "이 토큰은 이 기록의 주인 것"이라고 적습니다.
-		playerID := record.PlayerID                 // 열쇠를 푼 뒤에도 쓸 수 있게 번호를 따로 복사해 둡니다.
-		// 장부 수정이 끝났으니 열쇠를 풉니다.
-		playersMutex.Unlock()
 
 		res.Success = true       // 성공으로 표시합니다.
-		res.PlayerId = playerID  // 배정된 플레이어 번호를 담습니다.
+		res.PlayerId = playerID  // DB 가 배정한 플레이어 번호를 담습니다.
 		res.SessionToken = token // 발급한 세션 토큰을 담습니다.
 		res.Message = "로그인 성공"  // 안내 문구를 적습니다.
 		log.Printf("로그인: 기기=%s, 플레이어번호=%d, 토큰 유효시간=%v", req.DeviceId, playerID, tokenTTL) // 서버 화면에 기록을 남깁니다. (토큰은 보안상 기록하지 않습니다)
@@ -704,8 +804,18 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		return                                       // 함수를 끝냅니다.
 	}
 
-	// [보안] 토큰이 장부에 있고 만료되지 않았는지 확인합니다.
-	playerID, valid := validateToken(token)
+	// Redis 조회에 줄 제한시간을 정합니다.
+	ctx, cancel := context.WithTimeout(r.Context(), dbTimeout)
+	// [보안] Redis 에서 토큰을 조회합니다. 없으면 가짜이거나 이미 만료되어 Redis 가 지운 토큰입니다.
+	playerID, valid, err := validateToken(ctx, token)
+	cancel() // 조회가 끝났으니 제한시간 장치를 정리합니다.
+	// Redis 자체에 문제가 있어 판단이 불가능하다면
+	if err != nil {
+		log.Println("[Redis] 토큰 조회 실패:", err) // 이유를 기록합니다.
+		// 토큰이 틀린 게 아니므로 401 이 아니라 503 을 돌려줍니다. (유니티가 토큰을 버리지 않고 기다렸다 재시도합니다)
+		http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable)
+		return // 함수를 끝냅니다.
+	}
 	// 장부에 없거나 만료된 토큰이라면
 	if !valid {
 		// "인증 실패"(401)라고 알리고 즉시 차단합니다. 유니티는 이 401을 보고 새 토큰을 받으러 갑니다.
@@ -822,18 +932,14 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 
 // 프로그램이 시작되면 가장 먼저 실행되는 함수입니다.
 func main() {
+	initStorage() // PostgreSQL 과 Redis 에 연결하고, players 테이블을 자동으로 만듭니다. (실패하면 서버가 시작되지 않습니다)
+
 	http.HandleFunc("/", homeHandler)       // 기본 주소(/)로 오면 안내 화면을 보여 줍니다.
 	http.HandleFunc("/login", loginHandler) // /login 주소로 오면 로그인 처리 함수를 실행합니다.
 	http.HandleFunc("/ws", wsHandler)       // /ws 주소로 오면 실시간 처리 함수를 실행합니다.
 
-	go tokenJanitor() // 만료된 토큰을 주기적으로 청소하는 고루틴을 시작합니다.
-
 	// 서버가 접속을 기다릴 주소를 정합니다. 환경변수 GAME_LISTEN_ADDR 이 있으면 그 값을 쓰고, 없으면 기본값을 씁니다.
-	addr := os.Getenv("GAME_LISTEN_ADDR")
-	// 환경변수가 비어 있다면
-	if addr == "" {
-		addr = defaultListenAddr // 기본 주소를 씁니다.
-	}
+	addr := getEnv("GAME_LISTEN_ADDR", defaultListenAddr)
 
 	log.Printf("서버 시작: %s 에서 접속을 기다립니다... (토큰 유효시간 %v, 쿼리 토큰 허용=%v)", addr, tokenTTL, allowQueryToken) // 시작 안내를 남깁니다.
 	// 주소를 열고 접속을 기다립니다. 문제가 생기면 그 이유를 기록하고 종료합니다. (암호화는 앞단의 Caddy 가 담당합니다)
