@@ -3,23 +3,23 @@ package main
 
 // 이 코드에서 가져다 쓸 도구(라이브러리) 목록입니다.
 import (
-	"context"       // 작업에 "제한시간"을 걸어 주는 도구입니다. (DB가 멈춰도 서버가 무한정 기다리지 않게 함, Go 기본 내장)
-	"crypto/rand"   // 예측 불가능한 진짜 무작위 값을 만드는 도구입니다. (토큰 생성용, Go 기본 내장)
-	"database/sql"  // 데이터베이스를 다루는 Go 표준 도구입니다. (Go 기본 내장)
-	"encoding/hex"  // 바이트 데이터를 읽기 쉬운 16진수 글자로 바꾸는 도구입니다. (Go 기본 내장)
-	"errors"        // 오류의 종류를 비교하는 도구입니다. (Go 기본 내장)
-	"io"            // 데이터를 읽는 기본 도구입니다.
-	"log"           // 화면(터미널)에 기록을 남기는 도구입니다.
-	"math"          // 수학 도구입니다. (좌표 검사, 거리 계산용, Go 기본 내장)
-	"net/http"      // 웹 서버(HTTP)를 만드는 기본 도구입니다.
-	"os"            // 운영체제 환경변수를 읽는 도구입니다. (서버 주소, DB 접속 정보 설정용)
-	"strconv"       // 숫자와 글자를 서로 바꾸는 도구입니다. (Redis 키 이름 만들기용, Go 기본 내장)
-	"strings"       // 글자를 다듬고 비교하는 도구입니다. (Authorization 헤더 해석용, Go 기본 내장)
-	"sync"          // 여러 접속이 동시에 같은 데이터를 건드릴 때 줄 세우는 도구입니다.
-	"time"          // 시간(타이머, 제한시간, 토큰 만료 등)을 다루는 도구입니다.
+	"context"      // 작업에 "제한시간"을 걸어 주는 도구입니다. (DB가 멈춰도 서버가 무한정 기다리지 않게 함, Go 기본 내장)
+	"crypto/rand"  // 예측 불가능한 진짜 무작위 값을 만드는 도구입니다. (토큰 생성용, Go 기본 내장)
+	"database/sql" // 데이터베이스를 다루는 Go 표준 도구입니다. (Go 기본 내장)
+	"encoding/hex" // 바이트 데이터를 읽기 쉬운 16진수 글자로 바꾸는 도구입니다. (Go 기본 내장)
+	"errors"       // 오류의 종류를 비교하는 도구입니다. (Go 기본 내장)
+	"io"           // 데이터를 읽는 기본 도구입니다.
+	"log"          // 화면(터미널)에 기록을 남기는 도구입니다.
+	"math"         // 수학 도구입니다. (입력 정규화, 숫자 검사용, Go 기본 내장)
+	"net/http"     // 웹 서버(HTTP)를 만드는 기본 도구입니다.
+	"os"           // 운영체제 환경변수를 읽는 도구입니다. (서버 주소, DB 접속 정보 설정용)
+	"strconv"      // 숫자와 글자를 서로 바꾸는 도구입니다. (Redis 키 이름 만들기용, Go 기본 내장)
+	"strings"      // 글자를 다듬고 비교하는 도구입니다. (Authorization 헤더 해석용, Go 기본 내장)
+	"sync"         // 여러 접속이 동시에 같은 데이터를 건드릴 때 줄 세우는 도구입니다.
+	"time"         // 시간(타이머, 제한시간, 토큰 만료 등)을 다루는 도구입니다.
 
-	_ "github.com/lib/pq"              // PostgreSQL 연결 드라이버입니다. (이름 앞의 _ 는 "직접 부르지 않고 database/sql 에 등록만 한다"는 뜻입니다)
 	"github.com/gorilla/websocket"     // 실시간 통신(WebSocket) 외부 라이브러리입니다.
+	_ "github.com/lib/pq"              // PostgreSQL 연결 드라이버입니다. (이름 앞의 _ 는 "직접 부르지 않고 database/sql 에 등록만 한다"는 뜻입니다)
 	"github.com/redis/go-redis/v9"     // Redis 연결 외부 라이브러리입니다.
 	"google.golang.org/protobuf/proto" // 패킷 포장/개봉 외부 라이브러리입니다.
 )
@@ -28,33 +28,44 @@ import (
 
 // 설정값들을 한 묶음으로 선언합니다.
 const (
-	maxRoomPlayers     = 4                      // 방 하나에 들어갈 수 있는 최대 인원입니다. (재접속 대기 중인 사람도 자리를 차지합니다)
-	writeTimeout       = 3 * time.Second        // 한 명에게 패킷을 보낼 때 기다려 주는 최대 시간입니다.
-	maxPacketSize      = 4096                   // 웹소켓으로 받을 수 있는 패킷 1개의 최대 크기(바이트)입니다.
-	maxDeviceIDLength  = 128                    // 기기 ID의 최대 글자 수입니다.
-	tickInterval       = 100 * time.Millisecond // 스냅샷 방송 간격입니다. 100ms = 1초에 10번(10Hz).
-	graceDuration      = 15 * time.Second       // 연결이 갑자기 끊긴 유저의 자리를 비워 두고 기다려 주는 시간입니다.
-	pingInterval       = 15 * time.Second       // 서버가 "살아 있나요?" 확인 신호를 보내는 간격입니다.
-	pongWait           = 45 * time.Second       // 이 시간 동안 아무 응답이 없으면 연결이 죽은 것으로 판단합니다.
-	sendQueueSize      = 64                     // 접속자 한 명당 보낼 패킷을 쌓아 두는 대기열 크기입니다.
-	maxCoordinate      = 100000.0               // 이보다 큰 좌표값은 비정상으로 보고 버립니다.
-	maxMoveSpeed       = 7.0                    // [안티치트] 서버가 허용하는 초당 최대 이동 속도(칸/초)입니다.
-	moveBurst          = 2.0                    // [안티치트] 이동 통장에 쌓일 수 있는 최대 잔액(칸)입니다.
-	correctionCooldown = 200 * time.Millisecond // [안티치트] 위치 보정 패킷을 보내는 최소 간격입니다.
-	maxViolations      = 50                     // [안티치트] 연속으로 이만큼 거절되면 서버가 접속을 끊습니다.
+	maxRoomPlayers    = 4                      // 방 하나에 들어갈 수 있는 최대 인원입니다. (재접속 대기 중인 사람도 자리를 차지합니다)
+	writeTimeout      = 3 * time.Second        // 한 명에게 패킷을 보낼 때 기다려 주는 최대 시간입니다.
+	maxPacketSize     = 4096                   // 웹소켓으로 받을 수 있는 패킷 1개의 최대 크기(바이트)입니다.
+	maxDeviceIDLength = 128                    // 기기 ID의 최대 글자 수입니다.
+	tickInterval      = 50 * time.Millisecond  // [서버 권위] 서버 틱 간격입니다. 50ms = 1초에 20번(20Hz). 100ms 로 바꾸면 10Hz 입니다.
+	graceDuration     = 15 * time.Second       // 연결이 갑자기 끊긴 유저의 자리를 비워 두고 기다려 주는 시간입니다.
+	pingInterval      = 15 * time.Second       // 서버가 "살아 있나요?" 확인 신호를 보내는 간격입니다.
+	pongWait          = 45 * time.Second       // 이 시간 동안 아무 응답이 없으면 연결이 죽은 것으로 판단합니다.
+	sendQueueSize     = 64                     // 접속자 한 명당 보낼 패킷을 쌓아 두는 대기열 크기입니다.
+
+	serverMoveSpeed   = 5.0                    // [서버 권위] 서버가 적용하는 이동 속도(칸/초)입니다. 클라이언트 예측 속도와 반드시 같아야 합니다.
+	mapLimit          = 100.0                  // [서버 권위] 맵 경계입니다. x, z 좌표는 -100 ~ 100 밖으로 나갈 수 없습니다. 실제 맵 크기에 맞게 바꾸세요.
+	inputTimeout      = 500 * time.Millisecond // [서버 권위] 이 시간 동안 새 입력이 없으면 서버가 "정지"로 간주합니다. (클라이언트가 멈춰도 캐릭터가 계속 걷지 않게 함)
+	maxTickDelta      = 150 * time.Millisecond // [서버 권위] 한 틱에서 계산할 최대 경과 시간입니다. (서버가 순간 멈췄다 돌아와도 캐릭터가 튀지 않게 함)
+	maxInputsPerSec   = 120                    // [안티치트] 초당 허용하는 입력 패킷 수입니다. 넘는 입력은 무시합니다.
+	inputFloodKick    = 600                    // [안티치트] 초당 이 수를 넘게 보내면 도배 공격으로 보고 접속을 끊습니다.
+	maxInputMagnitude = 1000000.0              // [안티치트] 입력값 한 개의 절댓값이 이보다 크면 비정상 패킷으로 보고 버립니다.
 
 	tokenTTL          = 1 * time.Hour // [보안] 세션 토큰의 유효 시간입니다. Redis 가 이 시간이 지나면 토큰을 자동으로 지웁니다. (만료 테스트 땐 30 * time.Second)
 	allowQueryToken   = true          // [보안] true 면 헤더가 없을 때 ?token=... 방식도 허용합니다. 상용 배포 때는 false 로 바꾸세요.
 	defaultListenAddr = ":8080"       // 서버가 접속을 기다릴 기본 주소입니다. 클라우드에서는 환경변수로 127.0.0.1:8080 을 지정하세요.
 
-	dbTimeout     = 3 * time.Second // [DB] DB/Redis 작업 1번에 기다려 주는 최대 시간입니다. 넘기면 포기하고 503 을 돌려줍니다.
-	startupWait   = 30 * time.Second // [DB] 서버 시작 때 DB/Redis 가 준비되기를 기다려 주는 최대 시간입니다.
-	startupRetry  = 2 * time.Second  // [DB] 시작 때 연결에 실패하면 다시 시도하는 간격입니다.
+	dbTimeout    = 3 * time.Second  // [DB] DB/Redis 작업 1번에 기다려 주는 최대 시간입니다. 넘기면 포기하고 503 을 돌려줍니다.
+	startupWait  = 30 * time.Second // [DB] 서버 시작 때 DB/Redis 가 준비되기를 기다려 주는 최대 시간입니다.
+	startupRetry = 2 * time.Second  // [DB] 시작 때 연결에 실패하면 다시 시도하는 간격입니다.
 
 	defaultDatabaseURL = "postgres://gameuser:devpassword1234@127.0.0.1:5432/gamedb?sslmode=disable" // [DB] PostgreSQL 접속 주소 기본값입니다. (docker-compose.yml 의 값과 같습니다)
 	defaultRedisAddr   = "127.0.0.1:6379"                                                              // [DB] Redis 접속 주소 기본값입니다.
 	defaultRedisPass   = "devredis1234"                                                                // [DB] Redis 비밀번호 기본값입니다. (개발용, 상용에서는 환경변수로 바꾸세요)
 )
+
+// [서버 권위] 새로 입장하는 사람이 서 있게 될 시작 위치 목록입니다. (x, z 순서이며 높이 y 는 0 입니다)
+var spawnPoints = [maxRoomPlayers][2]float32{
+	{0, 0}, // 1번 자리 시작 위치입니다.
+	{4, 0}, // 2번 자리 시작 위치입니다.
+	{0, 4}, // 3번 자리 시작 위치입니다.
+	{4, 4}, // 4번 자리 시작 위치입니다.
+}
 
 // ===================== 저장소(PostgreSQL, Redis) =====================
 
@@ -88,7 +99,7 @@ func playerTokenKey(playerID int64) string {
 func initStorage() {
 	// ---------- 1) PostgreSQL 연결 ----------
 	databaseURL := getEnv("DATABASE_URL", defaultDatabaseURL) // 접속 주소를 정합니다. (환경변수 우선)
-	var err error                                              // 오류를 담을 변수입니다.
+	var err error                                             // 오류를 담을 변수입니다.
 	db, err = sql.Open("postgres", databaseURL)               // 연결 통로를 만듭니다. (이 시점에는 아직 실제로 접속하지 않습니다)
 	// 통로 만들기부터 실패했다면
 	if err != nil {
@@ -113,7 +124,7 @@ func initStorage() {
 			log.Fatal("PostgreSQL 에 연결할 수 없습니다. docker-compose up -d 를 실행했는지 확인하세요: ", err) // 안내하고 종료합니다.
 		}
 		log.Println("PostgreSQL 준비를 기다리는 중...") // 기다린다고 알립니다.
-		time.Sleep(startupRetry)                         // 잠시 쉬었다가 다시 시도합니다.
+		time.Sleep(startupRetry)                        // 잠시 쉬었다가 다시 시도합니다.
 	}
 	log.Println("PostgreSQL 연결 성공") // 성공을 알립니다.
 
@@ -136,8 +147,8 @@ func initStorage() {
 
 	// ---------- 3) Redis 연결 ----------
 	rdb = redis.NewClient(&redis.Options{
-		Addr:     getEnv("REDIS_ADDR", defaultRedisAddr),         // Redis 주소입니다.
-		Password: getEnv("REDIS_PASSWORD", defaultRedisPass),     // Redis 비밀번호입니다.
+		Addr:     getEnv("REDIS_ADDR", defaultRedisAddr),     // Redis 주소입니다.
+		Password: getEnv("REDIS_PASSWORD", defaultRedisPass), // Redis 비밀번호입니다.
 	})
 	deadline = time.Now().Add(startupWait) // Redis 용 마감 시각을 새로 정합니다.
 	// 마감 전까지 반복해서 접속을 시도합니다.
@@ -154,7 +165,7 @@ func initStorage() {
 			log.Fatal("Redis 에 연결할 수 없습니다. docker-compose up -d 를 실행했는지 확인하세요: ", err) // 안내하고 종료합니다.
 		}
 		log.Println("Redis 준비를 기다리는 중...") // 기다린다고 알립니다.
-		time.Sleep(startupRetry)                   // 잠시 쉽니다.
+		time.Sleep(startupRetry)                  // 잠시 쉽니다.
 	}
 	log.Println("Redis 연결 성공") // 성공을 알립니다.
 }
@@ -309,16 +320,16 @@ func (c *Client) writePump() {
 // 방 안에 있는 플레이어 한 명의 "칠판 기록" 양식입니다.
 type Member struct {
 	playerID   int64       // 이 사람의 플레이어 번호입니다.
-	x, y, z    float32     // 이 사람의 가장 최근 "검증을 통과한" 위치입니다. (서버가 기억하는 중앙 상태)
+	x, y, z    float32     // 이 사람의 현재 위치입니다. (서버가 틱마다 직접 계산해서 갱신합니다. 클라이언트는 이 값을 바꿀 수 없습니다)
 	client     *Client     // 현재 연결된 접속자입니다. 연결이 끊겨 재접속을 기다리는 중이면 nil(비어 있음)입니다.
 	graceTimer *time.Timer // 재접속을 기다리는 동안 돌아가는 유예 타이머입니다. (정상 연결 중에는 nil)
 
-	hasPosition    bool      // [안티치트] 첫 위치를 이미 받았는지 나타냅니다. false 면 다음 좌표를 "시작 위치"로 인정합니다.
-	lastMoveTime   time.Time // [안티치트] 마지막으로 정상 이동이 확인된 시각입니다.
-	lastCheckTime  time.Time // [안티치트] 마지막으로 이동 패킷을 검사한 시각입니다. (통장 입금 계산용)
-	moveBudget     float64   // [안티치트] "이동 통장" 잔액입니다. 시간이 지나면 쌓이고, 움직이면 줄어듭니다.
-	violations     int       // [안티치트] 연속으로 거절된 횟수입니다. 정상 이동이 한 번 통과하면 0으로 돌아갑니다.
-	lastCorrection time.Time // [안티치트] 마지막으로 위치 보정 패킷을 보낸 시각입니다.
+	inputX, inputZ float64   // [서버 권위] 이 사람이 지금 누르고 있다고 서버가 알고 있는 입력 방향입니다. (정규화된 값)
+	receivedSeq    uint32    // [서버 권위] 서버가 "받아서 입력으로 인정한" 마지막 입력 순서 번호입니다.
+	processedSeq   uint32    // [서버 권위] 서버 틱에서 "실제로 이동에 반영한" 마지막 입력 순서 번호입니다. (스냅샷으로 클라이언트에 알려 줍니다)
+	lastInputTime  time.Time // [서버 권위] 마지막으로 입력을 받은 시각입니다. (입력 타임아웃 판단용)
+	windowStart    time.Time // [안티치트] 입력 빈도를 세기 시작한 시각입니다. (1초 단위)
+	windowCount    int       // [안티치트] 현재 1초 구간에서 받은 입력 패킷 수입니다.
 }
 
 // 방 하나의 정보 양식입니다.
@@ -327,7 +338,8 @@ type Room struct {
 	mu      sync.Mutex        // 이 방의 칠판을 한 번에 한 명씩만 고치게 하는 "방 전용 열쇠"입니다.
 	members map[int64]*Member // 방에 속한 사람들의 칠판입니다. (플레이어 번호 -> 기록)
 	dirty   bool              // "마지막 방송 이후 칠판이 바뀌었나요?" 표시입니다. 바뀐 게 없으면 방송을 건너뜁니다.
-	stop    chan struct{}     // 방이 없어질 때 스냅샷 방송 고루틴에게 "그만해"라고 알리는 통로입니다.
+	tick    uint32            // [서버 권위] 이 방에서 지금까지 흐른 서버 틱 횟수입니다.
+	stop    chan struct{}     // 방이 없어질 때 틱 고루틴에게 "그만해"라고 알리는 통로입니다.
 }
 
 // 방들을 관리하는 관리자(Room Manager) 양식입니다.
@@ -366,15 +378,16 @@ func (r *Room) snapshotLocked() []byte {
 	players := make([]*PlayerState, 0, len(r.members)) // 사람 목록을 담을 빈 상자를 준비합니다.
 	// 칠판에 적힌 모든 사람을 하나씩 돌아봅니다.
 	for _, m := range r.members {
-		// 이 사람의 번호와 위치를 목록에 추가합니다.
+		// 이 사람의 번호, 위치, 마지막으로 처리된 입력 번호를 목록에 추가합니다.
 		players = append(players, &PlayerState{
-			PlayerId: m.playerID,                       // 플레이어 번호입니다.
-			Position: &Vector3{X: m.x, Y: m.y, Z: m.z}, // 칠판에 적힌 최신 위치입니다.
+			PlayerId:         m.playerID,                       // 플레이어 번호입니다.
+			Position:         &Vector3{X: m.x, Y: m.y, Z: m.z}, // 서버가 계산한 최신 위치입니다.
+			LastProcessedSeq: m.processedSeq,                   // 서버가 마지막으로 반영한 입력 번호입니다. (클라이언트 재조정용)
 		})
 	}
-	// 목록을 스냅샷 패킷으로 만들고 서버 포장지에 담아 포장합니다.
+	// 목록과 현재 틱 번호를 스냅샷 패킷으로 만들고 서버 포장지에 담아 포장합니다.
 	return marshalServerMessage(&ServerMessage{
-		Payload: &ServerMessage_Snapshot{Snapshot: &RoomSnapshot{Players: players}},
+		Payload: &ServerMessage_Snapshot{Snapshot: &RoomSnapshot{Players: players, ServerTick: r.tick}},
 	})
 }
 
@@ -398,9 +411,22 @@ func (r *Room) Count() int {
 	return len(r.members) // 현재 인원 수를 돌려줍니다.
 }
 
-// [안티치트 핵심] 한 플레이어의 이동 요청을 검증하고, 통과하면 칠판에 적는 함수입니다.
-// 돌려주는 값이 true 면 "상습 위반자이므로 서버가 이 사람을 내보내야 한다"는 뜻입니다.
-func (r *Room) UpdatePosition(c *Client, x, y, z float32) bool {
+// 숫자 하나를 -limit ~ +limit 범위 안으로 가두는 도우미 함수입니다.
+func clampValue(v, limit float64) float64 {
+	// 상한을 넘었다면
+	if v > limit {
+		return limit // 상한으로 맞춥니다.
+	}
+	// 하한보다 작다면
+	if v < -limit {
+		return -limit // 하한으로 맞춥니다.
+	}
+	return v // 범위 안이면 그대로 돌려줍니다.
+}
+
+// [서버 권위 핵심 1] 유저가 보낸 "입력"을 검증하고 칠판에 적어 두는 함수입니다. (좌표는 절대 받지 않습니다)
+// 돌려주는 값이 true 면 "입력 도배 공격이므로 서버가 이 사람을 내보내야 한다"는 뜻입니다.
+func (r *Room) SetInput(c *Client, inputX, inputZ float64, seq uint32) bool {
 	r.mu.Lock()         // 칠판을 읽고 고치기 위해 방 열쇠를 잠급니다.
 	defer r.mu.Unlock() // 함수가 끝나면 자동으로 풉니다.
 
@@ -412,77 +438,92 @@ func (r *Room) UpdatePosition(c *Client, x, y, z float32) bool {
 
 	now := time.Now() // 지금 시각을 기록해 둡니다.
 
-	// [첫 위치] 아직 첫 위치를 받은 적이 없다면
-	if !m.hasPosition {
-		m.x, m.y, m.z = x, y, z  // 이 좌표를 "시작 위치"로 인정하고 칠판에 적습니다.
-		m.hasPosition = true     // 이제 첫 위치를 받았다고 표시합니다.
-		m.moveBudget = moveBurst // 이동 통장을 가득 채워서 시작합니다.
-		m.lastCheckTime = now    // 마지막 검사 시각을 지금으로 정합니다.
-		m.lastMoveTime = now     // 마지막 정상 이동 시각도 지금으로 정합니다.
-		m.violations = 0         // 위반 횟수를 0으로 둡니다.
-		r.dirty = true           // 칠판이 바뀌었으니 다음 방송 때 보내라고 표시합니다.
-		return false             // 문제 없으니 끝냅니다.
+	// [빈도 제한] 1초가 지났다면 새 구간을 시작합니다.
+	if now.Sub(m.windowStart) >= time.Second {
+		m.windowStart = now // 새 구간의 시작 시각입니다.
+		m.windowCount = 0   // 이번 구간의 입력 수를 0으로 되돌립니다.
+	}
+	m.windowCount++ // 입력을 1개 받았다고 셉니다.
+	// 도배 수준(초당 600개 초과)이라면
+	if m.windowCount > inputFloodKick {
+		return true // 내보내야 한다고 알립니다.
+	}
+	// 허용량(초당 120개)을 넘었다면
+	if m.windowCount > maxInputsPerSec {
+		return false // 이 입력은 조용히 버립니다.
 	}
 
-	// [통장 입금] 지난 검사 이후 흐른 시간(초)을 계산합니다.
-	elapsed := now.Sub(m.lastCheckTime).Seconds()
-	m.lastCheckTime = now // 이번 검사 시각을 기록합니다.
-	// 흐른 시간만큼 초당 최대 속도어치를 통장에 입금합니다.
-	m.moveBudget += maxMoveSpeed * elapsed
-	// 통장 잔액이 상한(moveBurst)을 넘었다면
-	if m.moveBudget > moveBurst {
-		m.moveBudget = moveBurst // 상한까지만 인정합니다.
+	// [순서 검사] 이전에 받은 번호보다 "앞선" 번호만 인정합니다. (늦게 도착한 옛 입력이 최신 입력을 덮어쓰지 못하게 함)
+	// int32 로 뺄셈하면 번호가 한 바퀴 돌아도(오버플로) 올바르게 비교됩니다.
+	if int32(seq-m.receivedSeq) <= 0 {
+		return false // 같거나 옛 번호이므로 버립니다.
 	}
 
-	// [거리 계산] 칠판에 적힌 마지막 정상 위치에서 새 좌표까지의 3D 직선 거리를 구합니다.
-	dx := float64(x) - float64(m.x)          // 좌우 차이입니다.
-	dy := float64(y) - float64(m.y)          // 높이 차이입니다.
-	dz := float64(z) - float64(m.z)          // 앞뒤 차이입니다.
-	dist := math.Sqrt(dx*dx + dy*dy + dz*dz) // 피타고라스 공식으로 거리를 구합니다.
-
-	// [판정] 이동 거리가 통장 잔액 이내라면 정상 이동입니다.
-	if dist <= m.moveBudget {
-		m.moveBudget -= dist    // 이동한 거리만큼 통장에서 출금합니다.
-		m.x, m.y, m.z = x, y, z // 칠판에 새 좌표를 적습니다.
-		m.lastMoveTime = now    // 마지막 정상 이동 시각을 갱신합니다.
-		m.violations = 0        // 연속 위반 횟수를 0으로 되돌립니다.
-		r.dirty = true          // 칠판이 바뀌었으니 다음 방송 때 보내라고 표시합니다.
-		return false            // 문제 없으니 끝냅니다.
+	// [정규화] 입력 벡터의 길이를 구합니다. (피타고라스 공식)
+	length := math.Sqrt(inputX*inputX + inputZ*inputZ)
+	// 길이가 1을 넘는다면 (대각선 핵, 비정상 입력)
+	if length > 1 {
+		inputX /= length // 방향은 유지하고 길이를 정확히 1로 줄입니다.
+		inputZ /= length // 같은 비율로 줄입니다. 이제 어떤 값을 보내도 최대 속도는 변하지 않습니다.
 	}
 
-	// ===== 여기부터는 "잔액 부족 = 스피드핵 또는 순간이동 의심" 구간입니다 =====
-	m.violations++ // 연속 위반 횟수를 1 올립니다. (칠판 좌표는 갱신하지 않고 요청을 무시합니다)
-	log.Printf("[안티치트] 플레이어 %d 이동 거부: 거리=%.2f, 허용=%.2f, 연속 위반=%d회", c.playerID, dist, m.moveBudget, m.violations)
-
-	// [위치 보정] 마지막 보정으로부터 충분한 시간이 지났다면
-	if now.Sub(m.lastCorrection) >= correctionCooldown {
-		m.lastCorrection = now // 보정 패킷을 보낸 시각을 기록합니다.
-		// "정상 좌표로 돌아가라"는 패킷을 만듭니다.
-		correction := marshalServerMessage(&ServerMessage{
-			Payload: &ServerMessage_Correction{Correction: &PositionCorrection{
-				Position: &Vector3{X: m.x, Y: m.y, Z: m.z}, // 서버 칠판에 적힌 마지막 정상 좌표입니다.
-			}},
-		})
-		// 포장에 성공했다면
-		if correction != nil {
-			c.Enqueue(correction) // 위반한 본인의 우편함에만 넣습니다.
-		}
-	}
-
-	// 연속 위반 횟수가 한도를 넘었다면 true(내보내야 함), 아니라면 false 를 돌려줍니다.
-	return m.violations >= maxViolations
+	m.inputX = inputX     // 정규화된 좌우 입력을 칠판에 적어 둡니다. (이동은 다음 틱에 서버가 계산합니다)
+	m.inputZ = inputZ     // 정규화된 앞뒤 입력을 적어 둡니다.
+	m.receivedSeq = seq   // 받은 입력 번호를 기록합니다. (processedSeq 는 틱에서 갱신됩니다)
+	m.lastInputTime = now // 마지막 입력 시각을 기록합니다. (타임아웃 계산용)
+	return false          // 문제 없으니 끝냅니다.
 }
 
-// 방마다 독립적으로 돌아가는 "스냅샷 방송 고루틴"입니다. 방이 만들어질 때 시작됩니다.
+// [서버 권위 핵심 2] 한 번의 틱 동안 방의 모든 플레이어를 서버가 직접 움직이는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
+// dt 는 지난 틱 이후 흐른 시간(초)입니다.
+func (r *Room) stepLocked(dt float64, now time.Time) {
+	// 칠판의 모든 사람을 하나씩 돌아봅니다.
+	for _, m := range r.members {
+		// 연결이 끊겨 있거나, 입력이 오랫동안 끊겼다면 (클라이언트 정지/패킷 유실 대비)
+		if m.client == nil || now.Sub(m.lastInputTime) > inputTimeout {
+			m.inputX = 0 // 입력을 정지로 되돌립니다.
+			m.inputZ = 0 // 캐릭터가 영원히 걸어가는 일을 막습니다.
+		}
+
+		// 눌린 방향이 있다면
+		if m.inputX != 0 || m.inputZ != 0 {
+			// 새 위치 = 현재 위치 + 입력 방향 × 속도 × 경과시간 (이것이 서버 권위 이동의 핵심 공식입니다)
+			newX := float64(m.x) + m.inputX*serverMoveSpeed*dt
+			newZ := float64(m.z) + m.inputZ*serverMoveSpeed*dt
+			m.x = float32(clampValue(newX, mapLimit)) // 맵 경계 밖으로 나가지 못하게 가두고 칠판에 적습니다.
+			m.z = float32(clampValue(newZ, mapLimit)) // 앞뒤도 마찬가지입니다. (높이 y 는 바뀌지 않습니다)
+			r.dirty = true                            // 칠판이 바뀌었으니 방송하라고 표시합니다.
+		}
+
+		// 이번 틱에서 새 입력 번호를 반영했다면
+		if m.processedSeq != m.receivedSeq {
+			m.processedSeq = m.receivedSeq // "여기까지 처리했다"고 기록합니다.
+			r.dirty = true                 // 클라이언트가 재조정할 수 있게 스냅샷을 보내라고 표시합니다.
+		}
+	}
+}
+
+// 방마다 독립적으로 돌아가는 "서버 틱 고루틴"입니다. 방이 만들어질 때 시작됩니다.
+// 매 틱마다 (1) 모든 플레이어를 이동시키고 (2) 바뀐 것이 있으면 스냅샷을 방송합니다.
 func (r *Room) run() {
-	ticker := time.NewTicker(tickInterval) // 0.1초마다 울리는 알람을 만듭니다. (1초에 10번)
+	ticker := time.NewTicker(tickInterval) // 0.05초마다 울리는 알람을 만듭니다. (1초에 20번)
 	defer ticker.Stop()                    // 함수가 끝나면 알람을 끕니다.
+	lastTick := time.Now()                 // 지난 틱의 시각입니다. (경과시간 dt 계산용)
 	// 방이 사라질 때까지 계속 반복합니다.
 	for {
 		select {
-		case <-ticker.C: // 알람이 울렸다면 (방송 시간)
-			r.mu.Lock() // 칠판을 읽는 동안 방 열쇠를 잠급니다.
-			// 마지막 방송 이후 칠판이 바뀌었다면
+		case <-ticker.C: // 알람이 울렸다면 (틱 시간)
+			now := time.Now()                  // 지금 시각을 기록합니다.
+			elapsed := now.Sub(lastTick)       // 지난 틱 이후 실제로 흐른 시간입니다.
+			lastTick = now                     // 이번 틱 시각을 기록해 둡니다.
+			// 서버가 순간 멈췄다 돌아와서 시간이 너무 많이 흘렀다면
+			if elapsed > maxTickDelta {
+				elapsed = maxTickDelta // 상한까지만 인정합니다. (캐릭터가 한 번에 튀지 않게 함)
+			}
+			r.mu.Lock()                              // 칠판을 읽고 고치는 동안 방 열쇠를 잠급니다.
+			r.tick++                                 // 틱 번호를 1 올립니다.
+			r.stepLocked(elapsed.Seconds(), now)     // 모든 플레이어를 서버가 직접 이동시킵니다.
+			// 이번 틱에서 칠판이 바뀌었다면
 			if r.dirty {
 				r.dirty = false            // 바뀜 표시를 끕니다.
 				snap := r.snapshotLocked() // 칠판 전체를 사진 찍어 패킷으로 만듭니다.
@@ -493,7 +534,7 @@ func (r *Room) run() {
 			}
 			r.mu.Unlock() // 방 열쇠를 풉니다.
 		case <-r.stop: // 방이 없어졌다는 신호가 왔다면
-			return // 방송 고루틴을 끝냅니다.
+			return // 틱 고루틴을 끝냅니다.
 		}
 	}
 }
@@ -514,11 +555,15 @@ func (rm *RoomManager) Join(c *Client) (*Room, bool) {
 				m.graceTimer.Stop() // 타이머를 멈춥니다. (더 이상 추방하지 않습니다)
 				m.graceTimer = nil  // 타이머 기록을 지웁니다.
 			}
-			m.client = c                 // 새 연결을 이 자리에 다시 연결합니다.
-			m.violations = 0             // [안티치트] 연속 위반 횟수를 초기화합니다.
-			m.moveBudget = moveBurst     // [안티치트] 이동 통장을 가득 채웁니다.
-			m.lastCheckTime = time.Now() // [안티치트] 검사 시각을 지금으로 맞춥니다.
-			room.dirty = true            // 다른 사람들도 최신 상태를 받도록 표시합니다.
+			m.client = c               // 새 연결을 이 자리에 다시 연결합니다.
+			m.inputX = 0               // [서버 권위] 입력을 정지 상태로 초기화합니다.
+			m.inputZ = 0               // 앞뒤 입력도 초기화합니다.
+			m.receivedSeq = 0          // [서버 권위] 새 연결은 입력 번호를 처음부터 다시 셉니다. (앱을 재시작하면 번호가 1부터 다시 시작하기 때문)
+			m.processedSeq = 0         // 처리된 번호도 함께 초기화합니다.
+			m.lastInputTime = time.Time{} // 마지막 입력 시각도 비웁니다.
+			m.windowStart = time.Now() // [안티치트] 입력 빈도 측정을 새로 시작합니다.
+			m.windowCount = 0          // 입력 수를 0으로 되돌립니다.
+			room.dirty = true          // 다른 사람들도 최신 상태를 받도록 표시합니다.
 			// 복귀한 사람에게 방의 최신 칠판 사진을 즉시 보내 줍니다.
 			if snap := room.snapshotLocked(); snap != nil {
 				c.Enqueue(snap) // 우편함에 넣습니다.
@@ -548,17 +593,26 @@ func (rm *RoomManager) Join(c *Client) (*Room, bool) {
 		target = &Room{
 			id:      rm.nextRoomID,       // 방 번호를 붙입니다.
 			members: map[int64]*Member{}, // 빈 칠판을 만듭니다.
-			stop:    make(chan struct{}), // 방송 중지 신호 통로를 만듭니다.
+			stop:    make(chan struct{}), // 틱 중지 신호 통로를 만듭니다.
 		}
 		rm.nextRoomID++                     // 다음 방을 위해 번호를 1 올립니다.
 		rm.rooms = append(rm.rooms, target) // 방 목록에 추가합니다.
-		go target.run()                     // 이 방 전용 스냅샷 방송 고루틴을 시작합니다.
+		go target.run()                     // 이 방 전용 서버 틱 고루틴을 시작합니다.
 		log.Printf("방 %d 가 새로 만들어졌습니다.", target.id) // 기록을 남깁니다.
 	}
 
 	target.mu.Lock() // 칠판을 고치기 위해 방 열쇠를 잠급니다.
-	// 새 기록을 만듭니다. 위치는 (0,0,0)에서 시작하고, 첫 이동 패킷의 좌표가 "시작 위치"로 인정됩니다.
-	member := &Member{playerID: c.playerID, client: c}
+	// [서버 권위] 서버가 정한 스폰 위치를 고릅니다. (현재 인원 수에 따라 4개 지점을 돌려 씁니다)
+	spawn := spawnPoints[len(target.members)%maxRoomPlayers]
+	// 새 기록을 만듭니다. 위치는 서버가 정한 스폰 위치에서 시작합니다.
+	member := &Member{
+		playerID:    c.playerID,  // 플레이어 번호입니다.
+		client:      c,           // 연결된 접속자입니다.
+		x:           spawn[0],    // 시작 좌우 위치입니다.
+		y:           0,           // 시작 높이입니다.
+		z:           spawn[1],    // 시작 앞뒤 위치입니다.
+		windowStart: time.Now(),  // [안티치트] 입력 빈도 측정을 시작합니다.
+	}
 	target.members[c.playerID] = member // 칠판에 이 사람을 적습니다.
 	rm.playerRooms[c.playerID] = target // "이 사람은 이 방 소속"이라고 장부에 적습니다.
 	target.dirty = true                 // 칠판이 바뀌었다고 표시합니다.
@@ -566,14 +620,14 @@ func (rm *RoomManager) Join(c *Client) (*Room, bool) {
 	enter := marshalServerMessage(&ServerMessage{
 		Payload: &ServerMessage_Enter{Enter: &PlayerEnter{
 			PlayerId: member.playerID,                                 // 새로 들어온 사람의 번호입니다.
-			Position: &Vector3{X: member.x, Y: member.y, Z: member.z}, // 입장 위치입니다.
+			Position: &Vector3{X: member.x, Y: member.y, Z: member.z}, // 서버가 정한 입장 위치입니다.
 		}},
 	})
 	// 알림 포장에 성공했다면
 	if enter != nil {
 		target.broadcastLocked(enter, c.playerID) // 새로 들어온 본인을 제외한 모두에게 알립니다.
 	}
-	// 새로 들어온 사람에게 방 전체의 칠판 사진을 즉시 보내 줍니다.
+	// 새로 들어온 사람에게 방 전체의 칠판 사진을 즉시 보내 줍니다. (본인의 스폰 위치도 여기에 들어 있습니다)
 	if snap := target.snapshotLocked(); snap != nil {
 		c.Enqueue(snap) // 우편함에 넣습니다.
 	}
@@ -593,6 +647,8 @@ func (rm *RoomManager) Detach(room *Room, c *Client) {
 	}
 
 	m.client = nil         // 연결이 끊겼으므로 접속자 칸을 비웁니다. (기록과 마지막 위치는 그대로 남깁니다)
+	m.inputX = 0           // [서버 권위] 끊긴 사람은 제자리에 서 있게 입력을 정지시킵니다.
+	m.inputZ = 0           // 앞뒤 입력도 정지시킵니다.
 	playerID := c.playerID // 타이머 안에서 쓸 수 있게 번호를 복사해 둡니다.
 	// graceDuration(15초) 뒤에 실행될 타이머를 시작합니다. 그 전에 돌아오면 Join 에서 이 타이머를 멈춥니다.
 	m.graceTimer = time.AfterFunc(graceDuration, func() {
@@ -616,7 +672,7 @@ func (rm *RoomManager) expire(room *Room, playerID int64, m *Member) {
 	rm.removeLocked(room, playerID)                                                       // 완전히 퇴장시킵니다.
 }
 
-// 연결이 "정상적으로 닫혔을 때"(게임 종료 등) 또는 치트로 쫓겨날 때 유예 없이 즉시 퇴장시키는 함수입니다.
+// 연결이 "정상적으로 닫혔을 때"(게임 종료 등) 또는 도배로 쫓겨날 때 유예 없이 즉시 퇴장시키는 함수입니다.
 func (rm *RoomManager) LeaveNow(room *Room, c *Client) {
 	rm.mu.Lock()           // 관리자 열쇠를 잠급니다.
 	defer rm.mu.Unlock()   // 함수가 끝나면 자동으로 풉니다.
@@ -661,7 +717,7 @@ func (rm *RoomManager) removeLocked(room *Room, playerID int64) {
 			}
 		}
 		rm.rooms = remaining // 새 목록으로 교체합니다.
-		close(room.stop)     // 이 방의 스냅샷 방송 고루틴에게 "그만해"라고 알립니다.
+		close(room.stop)     // 이 방의 틱 고루틴에게 "그만해"라고 알립니다.
 		log.Printf("방 %d 가 비어서 삭제되었습니다.", room.id) // 삭제 기록을 남깁니다.
 	}
 }
@@ -694,11 +750,9 @@ func extractToken(r *http.Request) string {
 	return "" // 그 외에는 토큰이 없는 것으로 봅니다.
 }
 
-// 좌표 값 하나가 정상 범위인지 검사하는 함수입니다.
-func isValidCoord(v float32) bool {
-	f := float64(v) // 계산하기 쉬운 형태로 바꿉니다.
-	// 숫자가 아니거나(NaN), 무한대거나, 너무 크면 비정상입니다.
-	return !math.IsNaN(f) && !math.IsInf(f, 0) && math.Abs(f) <= maxCoordinate
+// 입력값 하나가 정상인지 검사하는 함수입니다. (숫자가 아니거나 무한대이거나 터무니없이 크면 비정상)
+func isValidInput(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && math.Abs(v) <= maxInputMagnitude
 }
 
 // ===================== HTTP 핸들러 =====================
@@ -766,9 +820,9 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		token, tokenErr := issueToken(ctx, playerID)
 		// 토큰 저장에 실패했다면
 		if tokenErr != nil {
-			log.Println("[Redis] 토큰 발급 실패:", tokenErr) // 서버 화면에 이유를 기록합니다.
+			log.Println("[Redis] 토큰 발급 실패:", tokenErr)                                           // 서버 화면에 이유를 기록합니다.
 			http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable) // 503 을 돌려줍니다.
-			return // 함수를 끝냅니다.
+			return                                                                                 // 함수를 끝냅니다.
 		}
 
 		res.Success = true       // 성공으로 표시합니다.
@@ -792,7 +846,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 	w.Write(out)
 }
 
-// 실시간 이동 동기화(WebSocket)를 처리하는 함수입니다. 유니티가 /ws 주소로 접속합니다.
+// 실시간 입력 처리(WebSocket)를 담당하는 함수입니다. 유니티가 /ws 주소로 접속합니다.
 func wsHandler(w http.ResponseWriter, r *http.Request) {
 	// [보안] 요청에서 토큰을 꺼냅니다. (헤더 우선, 헤더가 없을 때만 주소의 ?token= 보조)
 	token := extractToken(r)
@@ -898,34 +952,35 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 			continue // 다음 메시지를 기다립니다.
 		}
 
-		// 받은 데이터를 담을 빈 이동 동기화 양식을 준비합니다.
-		move := &MoveSync{}
-		// 받은 데이터를 이동 동기화 양식으로 개봉합니다.
-		if err := proto.Unmarshal(data, move); err != nil {
-			log.Println("이동 패킷 형식 오류:", err) // 오류를 기록합니다.
+		// 받은 데이터를 담을 빈 입력 양식을 준비합니다.
+		input := &PlayerInput{}
+		// 받은 데이터를 입력 양식으로 개봉합니다.
+		if err := proto.Unmarshal(data, input); err != nil {
+			log.Println("입력 패킷 형식 오류:", err) // 오류를 기록합니다.
 			continue                            // 이 메시지는 버리고 다음 메시지를 기다립니다.
 		}
 
-		// 패킷 안의 좌표를 꺼냅니다.
-		pos := move.GetPosition()
-		// 좌표 자체가 없는 패킷이라면
-		if pos == nil {
-			continue // 무시합니다.
+		// 입력 순서 번호는 1부터 시작해야 합니다. 0 이면 (구버전 클라이언트의 MoveSync 패킷 등) 입력이 아니므로 버립니다.
+		if input.GetSequenceId() == 0 {
+			continue // 다음 메시지를 기다립니다.
 		}
-		x, y, z := pos.GetX(), pos.GetY(), pos.GetZ() // X, Y, Z 값을 꺼냅니다.
-		// 하나라도 비정상 값이라면
-		if !isValidCoord(x) || !isValidCoord(y) || !isValidCoord(z) {
-			log.Printf("플레이어 %d 의 비정상 좌표를 버립니다.", playerID) // 기록을 남깁니다.
+
+		inputX := float64(input.GetInputX()) // 좌우 입력값을 꺼냅니다.
+		inputZ := float64(input.GetInputZ()) // 앞뒤 입력값을 꺼냅니다.
+		// 하나라도 비정상 값(NaN, 무한대, 터무니없는 크기)이라면
+		if !isValidInput(inputX) || !isValidInput(inputZ) {
+			log.Printf("플레이어 %d 의 비정상 입력을 버립니다.", playerID) // 기록을 남깁니다.
 			continue                                              // 이 메시지는 버립니다.
 		}
 
-		// 방의 칠판에 쓰기 전에 안티치트 검증을 거칩니다. (패킷의 PlayerId 는 믿지 않고 토큰으로 확인된 접속자로 검증합니다)
-		kick := room.UpdatePosition(client, x, y, z)
-		// 상습 위반자라서 내보내야 한다면
+		// [핵심] 좌표는 받지 않고 입력만 칠판에 적어 둡니다. 실제 이동은 방의 틱 고루틴이 계산합니다.
+		// 패킷에 플레이어 번호가 있어도 쓰지 않고, 토큰으로 확인된 접속자(client)의 입력으로만 처리합니다.
+		kick := room.SetInput(client, inputX, inputZ, input.GetSequenceId())
+		// 입력 도배 공격이라서 내보내야 한다면
 		if kick {
-			log.Printf("[안티치트] 플레이어 %d 를 반복 위반으로 퇴장시킵니다.", playerID) // 기록을 남깁니다.
-			roomManager.LeaveNow(room, client)                                 // 유예 없이 즉시 방에서 지웁니다.
-			return                                                             // 함수를 끝냅니다. (위의 정리 작업이 연결을 닫습니다)
+			log.Printf("[안티치트] 플레이어 %d 를 입력 도배로 퇴장시킵니다.", playerID) // 기록을 남깁니다.
+			roomManager.LeaveNow(room, client)                                // 유예 없이 즉시 방에서 지웁니다.
+			return                                                            // 함수를 끝냅니다. (위의 정리 작업이 연결을 닫습니다)
 		}
 	}
 }
@@ -941,7 +996,7 @@ func main() {
 	// 서버가 접속을 기다릴 주소를 정합니다. 환경변수 GAME_LISTEN_ADDR 이 있으면 그 값을 쓰고, 없으면 기본값을 씁니다.
 	addr := getEnv("GAME_LISTEN_ADDR", defaultListenAddr)
 
-	log.Printf("서버 시작: %s 에서 접속을 기다립니다... (토큰 유효시간 %v, 쿼리 토큰 허용=%v)", addr, tokenTTL, allowQueryToken) // 시작 안내를 남깁니다.
+	log.Printf("서버 시작: %s 에서 접속을 기다립니다... (틱 %v, 이동속도 %.1f, 토큰 유효시간 %v, 쿼리 토큰 허용=%v)", addr, tickInterval, serverMoveSpeed, tokenTTL, allowQueryToken) // 시작 안내를 남깁니다.
 	// 주소를 열고 접속을 기다립니다. 문제가 생기면 그 이유를 기록하고 종료합니다. (암호화는 앞단의 Caddy 가 담당합니다)
 	log.Fatal(http.ListenAndServe(addr, nil))
 }
