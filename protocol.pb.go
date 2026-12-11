@@ -208,10 +208,10 @@ func (x *Vector3) GetZ() float32 {
 	return 0
 }
 
-// [이동 동기화] 유니티 -> 서버: "내 위치는 여기예요" (서버는 검증한 뒤 방의 칠판에 적습니다)
+// [이동 동기화] (구버전, 8단계부터 서버가 사용하지 않습니다) 기존 클라이언트 호환을 위해 남겨 둡니다.
 type MoveSync struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 움직인 캐릭터의 플레이어 번호입니다. (서버는 이 값을 믿지 않고 토큰으로 확인한 번호를 씁니다)
+	// 움직인 캐릭터의 플레이어 번호입니다.
 	PlayerId int64 `protobuf:"varint,1,opt,name=player_id,json=playerId,proto3" json:"player_id,omitempty"`
 	// 캐릭터의 현재 3D 좌표입니다.
 	Position      *Vector3 `protobuf:"bytes,2,opt,name=position,proto3" json:"position,omitempty"`
@@ -263,20 +263,86 @@ func (x *MoveSync) GetPosition() *Vector3 {
 	return nil
 }
 
+// [새로 추가] [플레이어 입력] 유니티 -> 서버: "나는 지금 이 방향 키를 누르고 있어요" (좌표가 아니라 입력만 보냅니다)
+type PlayerInput struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 좌우 입력입니다. -1(왼쪽) ~ 1(오른쪽). 서버가 크기를 1 이하로 정규화하므로 더 큰 값을 보내도 소용없습니다.
+	InputX float32 `protobuf:"fixed32,1,opt,name=input_x,json=inputX,proto3" json:"input_x,omitempty"`
+	// 앞뒤 입력입니다. -1(뒤) ~ 1(앞). 마찬가지로 서버가 정규화합니다.
+	InputZ float32 `protobuf:"fixed32,2,opt,name=input_z,json=inputZ,proto3" json:"input_z,omitempty"`
+	// 입력 순서 번호입니다. 1부터 시작해서 입력을 보낼 때마다 1씩 올립니다. (클라이언트 예측/재조정용)
+	SequenceId    uint32 `protobuf:"varint,3,opt,name=sequence_id,json=sequenceId,proto3" json:"sequence_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlayerInput) Reset() {
+	*x = PlayerInput{}
+	mi := &file_protocol_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlayerInput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlayerInput) ProtoMessage() {}
+
+func (x *PlayerInput) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlayerInput.ProtoReflect.Descriptor instead.
+func (*PlayerInput) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *PlayerInput) GetInputX() float32 {
+	if x != nil {
+		return x.InputX
+	}
+	return 0
+}
+
+func (x *PlayerInput) GetInputZ() float32 {
+	if x != nil {
+		return x.InputZ
+	}
+	return 0
+}
+
+func (x *PlayerInput) GetSequenceId() uint32 {
+	if x != nil {
+		return x.SequenceId
+	}
+	return 0
+}
+
 // [플레이어 상태] 한 명의 플레이어 번호와 최신 위치를 묶은 양식입니다. (스냅샷 안에 여러 개 들어갑니다)
 type PlayerState struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 이 상태의 주인인 플레이어 번호입니다.
 	PlayerId int64 `protobuf:"varint,1,opt,name=player_id,json=playerId,proto3" json:"player_id,omitempty"`
-	// 이 플레이어의 가장 최근 위치입니다.
-	Position      *Vector3 `protobuf:"bytes,2,opt,name=position,proto3" json:"position,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// 이 플레이어의 가장 최근 위치입니다. (서버가 직접 계산한 값입니다)
+	Position *Vector3 `protobuf:"bytes,2,opt,name=position,proto3" json:"position,omitempty"`
+	// [새로 추가] 서버가 이 플레이어의 입력 중 "마지막으로 실제 반영한" 입력 순서 번호입니다.
+	LastProcessedSeq uint32 `protobuf:"varint,3,opt,name=last_processed_seq,json=lastProcessedSeq,proto3" json:"last_processed_seq,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PlayerState) Reset() {
 	*x = PlayerState{}
-	mi := &file_protocol_proto_msgTypes[4]
+	mi := &file_protocol_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -288,7 +354,7 @@ func (x *PlayerState) String() string {
 func (*PlayerState) ProtoMessage() {}
 
 func (x *PlayerState) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[4]
+	mi := &file_protocol_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -301,7 +367,7 @@ func (x *PlayerState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerState.ProtoReflect.Descriptor instead.
 func (*PlayerState) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{4}
+	return file_protocol_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PlayerState) GetPlayerId() int64 {
@@ -318,18 +384,27 @@ func (x *PlayerState) GetPosition() *Vector3 {
 	return nil
 }
 
+func (x *PlayerState) GetLastProcessedSeq() uint32 {
+	if x != nil {
+		return x.LastProcessedSeq
+	}
+	return 0
+}
+
 // [방 스냅샷] 서버 -> 유니티: 방 안 "모든 사람"의 최신 위치 목록을 한 번에 묶은 패킷입니다.
 type RoomSnapshot struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 방에 있는 모든 플레이어의 상태 목록입니다. (repeated = 여러 개)
-	Players       []*PlayerState `protobuf:"bytes,1,rep,name=players,proto3" json:"players,omitempty"`
+	Players []*PlayerState `protobuf:"bytes,1,rep,name=players,proto3" json:"players,omitempty"`
+	// [새로 추가] 이 스냅샷이 만들어진 서버 틱 번호입니다. (방이 만들어진 뒤 흐른 틱 횟수)
+	ServerTick    uint32 `protobuf:"varint,2,opt,name=server_tick,json=serverTick,proto3" json:"server_tick,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RoomSnapshot) Reset() {
 	*x = RoomSnapshot{}
-	mi := &file_protocol_proto_msgTypes[5]
+	mi := &file_protocol_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -341,7 +416,7 @@ func (x *RoomSnapshot) String() string {
 func (*RoomSnapshot) ProtoMessage() {}
 
 func (x *RoomSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[5]
+	mi := &file_protocol_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -354,7 +429,7 @@ func (x *RoomSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoomSnapshot.ProtoReflect.Descriptor instead.
 func (*RoomSnapshot) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{5}
+	return file_protocol_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RoomSnapshot) GetPlayers() []*PlayerState {
@@ -364,12 +439,19 @@ func (x *RoomSnapshot) GetPlayers() []*PlayerState {
 	return nil
 }
 
+func (x *RoomSnapshot) GetServerTick() uint32 {
+	if x != nil {
+		return x.ServerTick
+	}
+	return 0
+}
+
 // [플레이어 입장] 서버 -> 유니티: "새 사람이 방에 들어왔어요" (캐릭터 생성용)
 type PlayerEnter struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 새로 들어온 플레이어 번호입니다.
 	PlayerId int64 `protobuf:"varint,1,opt,name=player_id,json=playerId,proto3" json:"player_id,omitempty"`
-	// 입장 시점의 위치입니다.
+	// 입장 시점의 위치입니다. (서버가 정한 스폰 위치입니다)
 	Position      *Vector3 `protobuf:"bytes,2,opt,name=position,proto3" json:"position,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -377,7 +459,7 @@ type PlayerEnter struct {
 
 func (x *PlayerEnter) Reset() {
 	*x = PlayerEnter{}
-	mi := &file_protocol_proto_msgTypes[6]
+	mi := &file_protocol_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -389,7 +471,7 @@ func (x *PlayerEnter) String() string {
 func (*PlayerEnter) ProtoMessage() {}
 
 func (x *PlayerEnter) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[6]
+	mi := &file_protocol_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -402,7 +484,7 @@ func (x *PlayerEnter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerEnter.ProtoReflect.Descriptor instead.
 func (*PlayerEnter) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{6}
+	return file_protocol_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *PlayerEnter) GetPlayerId() int64 {
@@ -430,7 +512,7 @@ type PlayerLeave struct {
 
 func (x *PlayerLeave) Reset() {
 	*x = PlayerLeave{}
-	mi := &file_protocol_proto_msgTypes[7]
+	mi := &file_protocol_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -442,7 +524,7 @@ func (x *PlayerLeave) String() string {
 func (*PlayerLeave) ProtoMessage() {}
 
 func (x *PlayerLeave) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[7]
+	mi := &file_protocol_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -455,7 +537,7 @@ func (x *PlayerLeave) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerLeave.ProtoReflect.Descriptor instead.
 func (*PlayerLeave) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{7}
+	return file_protocol_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *PlayerLeave) GetPlayerId() int64 {
@@ -465,10 +547,10 @@ func (x *PlayerLeave) GetPlayerId() int64 {
 	return 0
 }
 
-// [새로 추가] [위치 보정] 서버 -> 특정 한 명의 유니티: "너 위치 이상해! 이 좌표로 돌아가!"
+// [위치 보정] (8단계부터 서버가 사용하지 않습니다) 기존 클라이언트 호환을 위해 남겨 둡니다.
 type PositionCorrection struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 서버가 정상이라고 확인한 마지막 좌표입니다. 유니티는 내 캐릭터를 이 좌표로 강제 이동시킵니다.
+	// 서버가 정상이라고 확인한 마지막 좌표입니다.
 	Position      *Vector3 `protobuf:"bytes,1,opt,name=position,proto3" json:"position,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -476,7 +558,7 @@ type PositionCorrection struct {
 
 func (x *PositionCorrection) Reset() {
 	*x = PositionCorrection{}
-	mi := &file_protocol_proto_msgTypes[8]
+	mi := &file_protocol_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -488,7 +570,7 @@ func (x *PositionCorrection) String() string {
 func (*PositionCorrection) ProtoMessage() {}
 
 func (x *PositionCorrection) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[8]
+	mi := &file_protocol_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -501,7 +583,7 @@ func (x *PositionCorrection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PositionCorrection.ProtoReflect.Descriptor instead.
 func (*PositionCorrection) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{8}
+	return file_protocol_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PositionCorrection) GetPosition() *Vector3 {
@@ -528,7 +610,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_protocol_proto_msgTypes[9]
+	mi := &file_protocol_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -540,7 +622,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[9]
+	mi := &file_protocol_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -553,7 +635,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{9}
+	return file_protocol_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ServerMessage) GetPayload() isServerMessage_Payload {
@@ -619,7 +701,7 @@ type ServerMessage_Leave struct {
 }
 
 type ServerMessage_Correction struct {
-	// [새로 추가] 위치 강제 보정 명령입니다. (치트가 의심되는 본인에게만 보냅니다)
+	// 위치 강제 보정 명령입니다. (구버전 호환용, 현재 서버는 보내지 않습니다)
 	Correction *PositionCorrection `protobuf:"bytes,4,opt,name=correction,proto3,oneof"`
 }
 
@@ -649,12 +731,20 @@ const file_protocol_proto_rawDesc = "" +
 	"\x01z\x18\x03 \x01(\x02R\x01z\"R\n" +
 	"\bMoveSync\x12\x1b\n" +
 	"\tplayer_id\x18\x01 \x01(\x03R\bplayerId\x12)\n" +
-	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\"U\n" +
+	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\"`\n" +
+	"\vPlayerInput\x12\x17\n" +
+	"\ainput_x\x18\x01 \x01(\x02R\x06inputX\x12\x17\n" +
+	"\ainput_z\x18\x02 \x01(\x02R\x06inputZ\x12\x1f\n" +
+	"\vsequence_id\x18\x03 \x01(\rR\n" +
+	"sequenceId\"\x83\x01\n" +
 	"\vPlayerState\x12\x1b\n" +
 	"\tplayer_id\x18\x01 \x01(\x03R\bplayerId\x12)\n" +
-	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\";\n" +
+	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\x12,\n" +
+	"\x12last_processed_seq\x18\x03 \x01(\rR\x10lastProcessedSeq\"\\\n" +
 	"\fRoomSnapshot\x12+\n" +
-	"\aplayers\x18\x01 \x03(\v2\x11.game.PlayerStateR\aplayers\"U\n" +
+	"\aplayers\x18\x01 \x03(\v2\x11.game.PlayerStateR\aplayers\x12\x1f\n" +
+	"\vserver_tick\x18\x02 \x01(\rR\n" +
+	"serverTick\"U\n" +
 	"\vPlayerEnter\x12\x1b\n" +
 	"\tplayer_id\x18\x01 \x01(\x03R\bplayerId\x12)\n" +
 	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\"*\n" +
@@ -683,29 +773,30 @@ func file_protocol_proto_rawDescGZIP() []byte {
 	return file_protocol_proto_rawDescData
 }
 
-var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_protocol_proto_goTypes = []any{
 	(*LoginRequest)(nil),       // 0: game.LoginRequest
 	(*LoginResponse)(nil),      // 1: game.LoginResponse
 	(*Vector3)(nil),            // 2: game.Vector3
 	(*MoveSync)(nil),           // 3: game.MoveSync
-	(*PlayerState)(nil),        // 4: game.PlayerState
-	(*RoomSnapshot)(nil),       // 5: game.RoomSnapshot
-	(*PlayerEnter)(nil),        // 6: game.PlayerEnter
-	(*PlayerLeave)(nil),        // 7: game.PlayerLeave
-	(*PositionCorrection)(nil), // 8: game.PositionCorrection
-	(*ServerMessage)(nil),      // 9: game.ServerMessage
+	(*PlayerInput)(nil),        // 4: game.PlayerInput
+	(*PlayerState)(nil),        // 5: game.PlayerState
+	(*RoomSnapshot)(nil),       // 6: game.RoomSnapshot
+	(*PlayerEnter)(nil),        // 7: game.PlayerEnter
+	(*PlayerLeave)(nil),        // 8: game.PlayerLeave
+	(*PositionCorrection)(nil), // 9: game.PositionCorrection
+	(*ServerMessage)(nil),      // 10: game.ServerMessage
 }
 var file_protocol_proto_depIdxs = []int32{
 	2, // 0: game.MoveSync.position:type_name -> game.Vector3
 	2, // 1: game.PlayerState.position:type_name -> game.Vector3
-	4, // 2: game.RoomSnapshot.players:type_name -> game.PlayerState
+	5, // 2: game.RoomSnapshot.players:type_name -> game.PlayerState
 	2, // 3: game.PlayerEnter.position:type_name -> game.Vector3
 	2, // 4: game.PositionCorrection.position:type_name -> game.Vector3
-	5, // 5: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
-	6, // 6: game.ServerMessage.enter:type_name -> game.PlayerEnter
-	7, // 7: game.ServerMessage.leave:type_name -> game.PlayerLeave
-	8, // 8: game.ServerMessage.correction:type_name -> game.PositionCorrection
+	6, // 5: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
+	7, // 6: game.ServerMessage.enter:type_name -> game.PlayerEnter
+	8, // 7: game.ServerMessage.leave:type_name -> game.PlayerLeave
+	9, // 8: game.ServerMessage.correction:type_name -> game.PositionCorrection
 	9, // [9:9] is the sub-list for method output_type
 	9, // [9:9] is the sub-list for method input_type
 	9, // [9:9] is the sub-list for extension type_name
@@ -718,7 +809,7 @@ func file_protocol_proto_init() {
 	if File_protocol_proto != nil {
 		return
 	}
-	file_protocol_proto_msgTypes[9].OneofWrappers = []any{
+	file_protocol_proto_msgTypes[10].OneofWrappers = []any{
 		(*ServerMessage_Snapshot)(nil),
 		(*ServerMessage_Enter)(nil),
 		(*ServerMessage_Leave)(nil),
@@ -730,7 +821,7 @@ func file_protocol_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_proto_rawDesc), len(file_protocol_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
