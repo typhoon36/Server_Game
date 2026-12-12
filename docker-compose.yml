@@ -1,7 +1,7 @@
 # ============================================================
-#  docker-compose.yml : PostgreSQL(유저 저장)과 Redis(토큰 저장)를 한 번에 실행합니다.
-#  사용법: 이 파일이 있는 폴더에서 터미널에 docker-compose up -d 를 입력합니다.
-#  주의: 아래 비밀번호는 "내 PC 개발용"입니다. 상용 서버에서는 반드시 길고 복잡한 값으로 바꾸세요.
+#  docker-compose.yml : Go 서버 + Caddy + PostgreSQL + Redis 를 한 번에 실행합니다.
+#  사용법: docker compose up -d --build
+#  비밀번호는 같은 폴더의 .env 파일에서 읽어 옵니다. (.env 는 깃허브에 올리지 않습니다)
 # ============================================================
 
 # 실행할 프로그램(컨테이너) 목록입니다.
@@ -9,67 +9,139 @@ services:
 
   # ---------- PostgreSQL : 유저 정보를 영구 저장하는 데이터베이스 ----------
   postgres:
-    # 사용할 프로그램 이미지입니다. (16 버전, 용량이 작은 alpine 판)
+    # 사용할 이미지입니다. (16 버전, alpine 판)
     image: postgres:16-alpine
-    # 컨테이너 이름입니다. (아래 확인 명령어에서 이 이름을 씁니다)
+    # 컨테이너 이름입니다.
     container_name: gameserver-postgres
-    # 컴퓨터가 재부팅되거나 오류로 꺼져도 자동으로 다시 켭니다. (직접 stop 한 경우는 제외)
+    # 꺼지거나 PC가 재부팅되면 자동으로 다시 켭니다. (직접 stop 한 경우 제외)
     restart: unless-stopped
-    # 데이터베이스 초기 설정값입니다.
+    # DB 초기 설정값입니다. ${...} 는 .env 파일의 값으로 채워집니다. (:? 는 값이 비어 있으면 실행을 멈추고 안내합니다)
     environment:
       # 만들 데이터베이스 이름입니다.
-      POSTGRES_DB: gamedb
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB 를 .env 에 적어 주세요}
       # 접속할 사용자 이름입니다.
-      POSTGRES_USER: gameuser
-      # 접속 비밀번호입니다. (개발용)
-      POSTGRES_PASSWORD: devpassword1234
-    # 포트 연결입니다. "내PC:컨테이너" 형식이며, 앞에 127.0.0.1 을 붙여 내 PC 안에서만 접속되게 막습니다.
-    ports:
-      - "127.0.0.1:5432:5432"
-    # 데이터를 저장할 공간입니다. 컨테이너를 지워도 gameserver-pgdata 에 데이터가 남습니다.
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER 를 .env 에 적어 주세요}
+      # 접속 비밀번호입니다.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 를 .env 에 적어 주세요}
+    # 데이터 보관 공간입니다. 컨테이너를 지워도 데이터가 남습니다.
     volumes:
       - gameserver-pgdata:/var/lib/postgresql/data
-    # 건강 상태 검사입니다. DB가 실제로 일할 준비가 되었는지 5초마다 확인합니다.
+    # DB 가 실제로 일할 준비가 됐는지 5초마다 확인합니다. (Go 서버가 이 결과를 기다립니다)
     healthcheck:
-      # pg_isready 는 "DB가 접속을 받을 수 있나요?"를 묻는 명령입니다.
-      test: ["CMD-SHELL", "pg_isready -U gameuser -d gamedb"]
-      # 검사 간격입니다.
-      interval: 5s
-      # 한 번 검사에 기다려 주는 시간입니다.
-      timeout: 3s
-      # 몇 번 연속 실패하면 "비정상"으로 볼지 정합니다.
-      retries: 10
-
-  # ---------- Redis : 세션 토큰과 만료 시간(TTL)을 저장하는 초고속 저장소 ----------
-  redis:
-    # 사용할 프로그램 이미지입니다. (7 버전, alpine 판)
-    image: redis:7-alpine
-    # 컨테이너 이름입니다.
-    container_name: gameserver-redis
-    # 자동 재시작 설정입니다.
-    restart: unless-stopped
-    # 실행 명령입니다. appendonly yes 는 데이터를 파일에도 기록해 Redis 를 껐다 켜도 토큰이 남게 하고, requirepass 는 비밀번호를 겁니다.
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "devredis1234"]
-    # 포트 연결입니다. 마찬가지로 내 PC 안에서만 접속되게 합니다.
-    ports:
-      - "127.0.0.1:6379:6379"
-    # 데이터를 저장할 공간입니다.
-    volumes:
-      - gameserver-redisdata:/data
-    # 건강 상태 검사입니다.
-    healthcheck:
-      # ping 을 보내 pong 이 오는지 확인합니다.
-      test: ["CMD-SHELL", "redis-cli -a devredis1234 --no-auth-warning ping"]
+      # 접속 가능한지 묻는 명령입니다. $$ 는 컨테이너 안의 환경변수를 뜻합니다.
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       # 검사 간격입니다.
       interval: 5s
       # 한 번 검사에 기다려 주는 시간입니다.
       timeout: 3s
       # 연속 실패 허용 횟수입니다.
       retries: 10
+    # 내부 네트워크에만 연결합니다. (ports 항목이 없으므로 내 PC나 인터넷에서 직접 접속할 수 없습니다)
+    networks:
+      - backend
+
+  # ---------- Redis : 세션 토큰과 만료 시간(TTL)을 저장하는 초고속 저장소 ----------
+  redis:
+    # 사용할 이미지입니다. (7 버전, alpine 판)
+    image: redis:7-alpine
+    # 컨테이너 이름입니다.
+    container_name: gameserver-redis
+    # 자동 재시작 설정입니다.
+    restart: unless-stopped
+    # 실행 명령입니다. 비밀번호는 환경변수로 받습니다. ($$ 는 컨테이너 안에서 풀어 쓰라는 뜻)
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    # 컨테이너 안으로 비밀번호를 전달합니다.
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 를 .env 에 적어 주세요}
+    # 데이터 보관 공간입니다.
+    volumes:
+      - gameserver-redisdata:/data
+    # 상태 검사입니다. (비밀번호를 환경변수로 넘겨 명령 목록에 노출되지 않게 합니다)
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # 내부 네트워크에만 연결합니다.
+    networks:
+      - backend
+
+  # ---------- Go 게임 서버 : 이번에 만든 Dockerfile 로 빌드합니다 ----------
+  gameserver:
+    # 현재 폴더의 Dockerfile 로 이미지를 직접 만듭니다.
+    build:
+      # Dockerfile 이 있는 폴더입니다.
+      context: .
+    # 컨테이너 이름입니다.
+    container_name: gameserver-app
+    # 자동 재시작 설정입니다. (서버가 오류로 죽어도 다시 켭니다)
+    restart: unless-stopped
+    # Go 코드(main.go)가 읽는 환경변수들입니다.
+    environment:
+      # 컨테이너 안에서 모든 주소(:8080)로 듣습니다. 외부 공개는 아래 ports 를 쓰지 않아서 Caddy 만 접근할 수 있습니다.
+      GAME_LISTEN_ADDR: ":8080"
+      # PostgreSQL 접속 주소입니다. 주소 자리에 127.0.0.1 대신 서비스 이름 postgres 를 씁니다.
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      # Redis 주소입니다. 서비스 이름 redis 를 씁니다.
+      REDIS_ADDR: redis:6379
+      # Redis 비밀번호입니다.
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    # DB 와 Redis 가 "건강함(healthy)" 상태가 된 뒤에 이 서버를 켭니다.
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # 내부 네트워크에만 연결합니다. (ports 없음 = 외부 직접 접속 불가)
+    networks:
+      - backend
+
+  # ---------- Caddy : https/wss 를 받아 Go 서버로 전달하는 보안 검색대 ----------
+  caddy:
+    # 사용할 이미지입니다. (2 버전, alpine 판)
+    image: caddy:2-alpine
+    # 컨테이너 이름입니다.
+    container_name: gameserver-caddy
+    # 자동 재시작 설정입니다.
+    restart: unless-stopped
+    # 외부에 여는 문입니다. 이 4개 컨테이너 중 유일하게 인터넷과 연결됩니다.
+    ports:
+      # 인증서 발급과 http -> https 이동에 쓰는 포트입니다.
+      - "80:80"
+      # https / wss 암호화 통신 포트입니다.
+      - "443:443"
+      # HTTP/3(QUIC) 용 포트입니다.
+      - "443:443/udp"
+    # 설정 파일과 인증서 보관 공간을 연결합니다.
+    volumes:
+      # 내 Caddyfile 을 컨테이너 안에 읽기 전용(:ro)으로 넣어 줍니다.
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # 발급받은 인증서를 저장합니다. (지우면 인증서를 다시 발급받아 발급 한도에 걸릴 수 있으니 유지하세요)
+      - caddy-data:/data
+      # Caddy 설정 캐시입니다.
+      - caddy-config:/config
+    # Caddyfile 에서 {$SITE_ADDRESS} 로 읽을 수 있게 환경변수를 전달합니다.
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    # Go 서버가 켜진 뒤에 시작합니다.
+    depends_on:
+      - gameserver
+    # 내부 네트워크에 연결합니다. (바깥 포트는 위 ports 로 열려 있습니다)
+    networks:
+      - backend
+
+# 컨테이너들이 서로 통신하는 내부 전용 네트워크입니다.
+networks:
+  backend:
+    driver: bridge
 
 # 데이터를 영구 보관할 저장 공간 목록입니다.
 volumes:
-  # PostgreSQL 데이터 보관소입니다.
+  # PostgreSQL 데이터입니다.
   gameserver-pgdata:
-  # Redis 데이터 보관소입니다.
+  # Redis 데이터입니다.
   gameserver-redisdata:
+  # Caddy 인증서입니다.
+  caddy-data:
+  # Caddy 설정 캐시입니다.
+  caddy-config:
