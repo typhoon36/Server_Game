@@ -11,10 +11,11 @@ import (
 	"io"           // 데이터를 읽는 기본 도구입니다.
 	"log"          // 화면(터미널)에 기록을 남기는 도구입니다.
 	"math"         // 수학 도구입니다. (입력 정규화, 숫자 검사용, Go 기본 내장)
+	"net"          // IP 주소를 해석하는 도구입니다. (접속자 IP 추출, 사설 주소 판별용, Go 기본 내장)
 	"net/http"     // 웹 서버(HTTP)를 만드는 기본 도구입니다.
 	"os"           // 운영체제 환경변수를 읽는 도구입니다. (서버 주소, DB 접속 정보 설정용)
-	"strconv"      // 숫자와 글자를 서로 바꾸는 도구입니다. (Redis 키 이름 만들기용, Go 기본 내장)
-	"strings"      // 글자를 다듬고 비교하는 도구입니다. (Authorization 헤더 해석용, Go 기본 내장)
+	"strconv"      // 숫자와 글자를 서로 바꾸는 도구입니다. (Redis 키 이름 만들기, true/false 해석용, Go 기본 내장)
+	"strings"      // 글자를 다듬고 비교하는 도구입니다. (Authorization 헤더, X-Forwarded-For 해석용, Go 기본 내장)
 	"sync"         // 여러 접속이 동시에 같은 데이터를 건드릴 때 줄 세우는 도구입니다.
 	"time"         // 시간(타이머, 제한시간, 토큰 만료 등)을 다루는 도구입니다.
 
@@ -47,17 +48,23 @@ const (
 	maxInputMagnitude = 1000000.0              // [안티치트] 입력값 한 개의 절댓값이 이보다 크면 비정상 패킷으로 보고 버립니다.
 
 	tokenTTL          = 1 * time.Hour // [보안] 세션 토큰의 유효 시간입니다. Redis 가 이 시간이 지나면 토큰을 자동으로 지웁니다. (만료 테스트 땐 30 * time.Second)
-	allowQueryToken   = true          // [보안] true 면 헤더가 없을 때 ?token=... 방식도 허용합니다. 상용 배포 때는 false 로 바꾸세요.
-	defaultListenAddr = ":8080"       // 서버가 접속을 기다릴 기본 주소입니다. 클라우드에서는 환경변수로 127.0.0.1:8080 을 지정하세요.
+	defaultListenAddr = ":8080"       // 서버가 접속을 기다릴 기본 주소입니다. 도커에서는 compose 가 ":8080" 을 지정합니다.
+
+	loginRatePerSec      = 2.0              // [보안] 한 IP 가 1초에 보낼 수 있는 평균 로그인 요청 수입니다.
+	loginBurst           = 5.0              // [보안] 한 IP 가 한꺼번에 몰아서 보낼 수 있는 최대 로그인 요청 수입니다. (통장 최대 잔액과 같은 개념)
+	limiterCleanInterval = 1 * time.Minute  // [보안] 오래된 IP 기록을 청소하는 간격입니다.
+	limiterIdleTTL       = 10 * time.Minute // [보안] 이 시간 동안 요청이 없던 IP 기록은 메모리에서 지웁니다.
+	headerReadTimeout    = 10 * time.Second // [보안] 요청 헤더를 이 시간 안에 다 보내지 않으면 연결을 끊습니다. (느리게 붙잡는 공격 방지)
 
 	dbTimeout    = 3 * time.Second  // [DB] DB/Redis 작업 1번에 기다려 주는 최대 시간입니다. 넘기면 포기하고 503 을 돌려줍니다.
 	startupWait  = 30 * time.Second // [DB] 서버 시작 때 DB/Redis 가 준비되기를 기다려 주는 최대 시간입니다.
 	startupRetry = 2 * time.Second  // [DB] 시작 때 연결에 실패하면 다시 시도하는 간격입니다.
 
-	defaultDatabaseURL = "postgres://gameuser:devpassword1234@127.0.0.1:5432/gamedb?sslmode=disable" // [DB] PostgreSQL 접속 주소 기본값입니다. (docker-compose.yml 의 값과 같습니다)
-	defaultRedisAddr   = "127.0.0.1:6379"                                                              // [DB] Redis 접속 주소 기본값입니다.
-	defaultRedisPass   = "devredis1234"                                                                // [DB] Redis 비밀번호 기본값입니다. (개발용, 상용에서는 환경변수로 바꾸세요)
+	defaultRedisAddr = "127.0.0.1:6379" // [DB] Redis 접속 주소 기본값입니다. (비밀이 아니므로 기본값을 둡니다. 도커에서는 compose 가 redis:6379 를 지정합니다)
 )
+
+// [보안] 쿼리 토큰(?token=...) 허용 여부입니다. 기본은 false(차단)이며, 환경변수 ALLOW_QUERY_TOKEN=true 일 때만 main 에서 켭니다.
+var allowQueryToken = false
 
 // [서버 권위] 새로 입장하는 사람이 서 있게 될 시작 위치 목록입니다. (x, z 순서이며 높이 y 는 0 입니다)
 var spawnPoints = [maxRoomPlayers][2]float32{
@@ -67,6 +74,146 @@ var spawnPoints = [maxRoomPlayers][2]float32{
 	{4, 4}, // 4번 자리 시작 위치입니다.
 }
 
+// ===================== 실제 접속자 IP 추출 =====================
+
+// 이 IP 가 "우리가 믿는 프록시(Caddy)"의 주소인지 판단하는 함수입니다.
+// 도커 내부망(사설 주소)이나 같은 PC(루프백)에서 온 연결만 프록시로 인정합니다.
+func isTrustedProxy(ip net.IP) bool {
+	// 루프백(127.x), 사설망(10.x, 172.16~31.x, 192.168.x), 링크로컬 중 하나라면 프록시로 믿습니다.
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+}
+
+// 요청을 보낸 "진짜 사용자"의 IP 를 알아내는 함수입니다. (로그, 로그인 횟수 제한에 모두 사용합니다)
+func getClientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr) // "주소:포트" 에서 주소 부분만 떼어 냅니다.
+	// 떼어 내지 못했다면 (포트가 없는 형태)
+	if err != nil {
+		host = r.RemoteAddr // 받은 값을 그대로 주소로 씁니다.
+	}
+	peer := net.ParseIP(host) // 글자를 IP 주소 형태로 해석합니다. (서버에 직접 연결한 쪽의 주소입니다)
+	// 해석할 수 없는 값이라면
+	if peer == nil {
+		return host // 어쩔 수 없이 받은 글자를 그대로 돌려줍니다.
+	}
+
+	// 직접 연결한 쪽이 우리 프록시(Caddy)일 때만 전달 헤더를 읽습니다. (인터넷에서 직접 온 요청의 헤더는 위조일 수 있어 무시합니다)
+	if isTrustedProxy(peer) {
+		forwarded := r.Header.Get("X-Forwarded-For") // Caddy 가 붙여 준 "원래 접속자 IP 목록" 헤더를 읽습니다.
+		// 헤더 값이 있다면
+		if forwarded != "" {
+			parts := strings.Split(forwarded, ",") // "클라이언트, 프록시1, 프록시2" 처럼 쉼표로 나뉜 목록을 쪼갭니다.
+			// 오른쪽(우리 프록시가 붙인 값)부터 왼쪽으로 훑어봅니다. (왼쪽 값은 사용자가 마음대로 적을 수 있어 믿지 않습니다)
+			for i := len(parts) - 1; i >= 0; i-- {
+				candidate := net.ParseIP(strings.TrimSpace(parts[i])) // 공백을 지우고 IP 로 해석합니다.
+				// 올바른 IP 라면
+				if candidate != nil {
+					return candidate.String() // 그 값을 진짜 접속자 IP 로 돌려줍니다.
+				}
+			}
+		}
+		realIP := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))) // 보조 헤더 X-Real-IP 도 확인합니다.
+		// 올바른 IP 라면
+		if realIP != nil {
+			return realIP.String() // 그 값을 돌려줍니다.
+		}
+	}
+	return peer.String() // 헤더가 없거나 프록시가 아니라면 직접 연결한 주소를 돌려줍니다.
+}
+
+// ===================== 로그인 횟수 제한 (Rate Limiter) =====================
+
+// IP 한 곳의 "요청 통장" 기록 양식입니다. (토큰 버킷 방식)
+type ipBucket struct {
+	tokens float64   // 지금 남아 있는 요청 가능 횟수입니다. 1 이상이면 요청 1번을 허용합니다.
+	last   time.Time // 마지막으로 통장을 계산한 시각입니다. (입금 계산과 청소 판단용)
+}
+
+// IP 별 요청 통장들을 관리하는 제한기 양식입니다.
+type rateLimiter struct {
+	mu      sync.Mutex           // 통장 목록을 한 번에 한 명씩만 고치게 하는 열쇠입니다.
+	rate    float64              // 1초에 입금되는 횟수입니다. (평균 허용 속도)
+	burst   float64              // 통장에 쌓일 수 있는 최대 횟수입니다. (순간 허용량)
+	buckets map[string]*ipBucket // IP -> 그 IP 의 통장입니다.
+}
+
+// 새 제한기를 만들어 돌려주는 함수입니다.
+func newRateLimiter(rate, burst float64) *rateLimiter {
+	return &rateLimiter{
+		rate:    rate,                     // 초당 입금 횟수를 기록합니다.
+		burst:   burst,                    // 최대 잔액을 기록합니다.
+		buckets: map[string]*ipBucket{},   // 빈 통장 목록을 만듭니다.
+	}
+}
+
+// IPv6 는 앞 64비트(/64)가 한 사용자의 영역이므로 그 단위로 묶어서 센다. IPv4 는 그대로 씁니다.
+func limiterKey(ip string) string {
+	parsed := net.ParseIP(ip) // 글자를 IP 로 해석합니다.
+	// 해석할 수 없거나 IPv4 라면
+	if parsed == nil || parsed.To4() != nil {
+		return ip // 받은 값을 그대로 열쇠로 씁니다.
+	}
+	return parsed.Mask(net.CIDRMask(64, 128)).String() // IPv6 는 앞 64비트만 남긴 값을 열쇠로 씁니다.
+}
+
+// 이 IP 의 요청을 허용할지 판단하는 함수입니다. true 면 허용, false 면 차단(429)입니다.
+func (l *rateLimiter) Allow(ip string) bool {
+	key := limiterKey(ip) // 통장을 찾을 열쇠를 정합니다.
+	now := time.Now()     // 지금 시각입니다.
+
+	l.mu.Lock()         // 통장 목록을 고치기 위해 열쇠를 잠급니다.
+	defer l.mu.Unlock() // 함수가 끝나면 자동으로 풉니다.
+
+	b, ok := l.buckets[key] // 이 IP 의 통장을 찾습니다.
+	// 처음 보는 IP 라면
+	if !ok {
+		b = &ipBucket{tokens: l.burst, last: now} // 통장을 가득 채워서 새로 만듭니다.
+		l.buckets[key] = b                         // 통장 목록에 등록합니다.
+	}
+
+	elapsed := now.Sub(b.last).Seconds() // 마지막 계산 이후 흐른 시간(초)입니다.
+	b.last = now                         // 계산 시각을 지금으로 갱신합니다.
+	b.tokens += elapsed * l.rate         // 흐른 시간만큼 입금합니다.
+	// 잔액이 최대치를 넘었다면
+	if b.tokens > l.burst {
+		b.tokens = l.burst // 최대치까지만 인정합니다.
+	}
+
+	// 잔액이 1회분 미만이라면
+	if b.tokens < 1 {
+		return false // 차단합니다.
+	}
+	b.tokens-- // 요청 1회분을 출금합니다.
+	return true // 허용합니다.
+}
+
+// 오래 요청이 없던 IP 기록을 주기적으로 지우는 청소 고루틴입니다. (메모리에 기록이 끝없이 쌓이는 것을 막습니다)
+func (l *rateLimiter) janitor() {
+	ticker := time.NewTicker(limiterCleanInterval) // 청소 시간마다 울리는 알람을 만듭니다.
+	defer ticker.Stop()                            // 함수가 끝나면 알람을 끕니다.
+	// 영원히 반복합니다.
+	for range ticker.C {
+		cutoff := time.Now().Add(-limiterIdleTTL) // 이 시각보다 오래된 기록은 지웁니다.
+		removed := 0                              // 지운 개수를 셉니다.
+		l.mu.Lock()                               // 통장 목록을 고치기 위해 열쇠를 잠급니다.
+		// 모든 통장을 살펴봅니다.
+		for key, b := range l.buckets {
+			// 마지막 사용이 기준 시각보다 오래전이라면
+			if b.last.Before(cutoff) {
+				delete(l.buckets, key) // 통장을 지웁니다.
+				removed++              // 지운 개수를 올립니다.
+			}
+		}
+		l.mu.Unlock() // 열쇠를 풉니다.
+		// 지운 것이 있다면
+		if removed > 0 {
+			log.Printf("[보안] 오래된 로그인 제한 기록 %d 개를 정리했습니다.", removed) // 기록을 남깁니다.
+		}
+	}
+}
+
+// 서버 전체에서 하나만 쓰는 로그인 횟수 제한기입니다. (초당 2회, 버스트 5회)
+var loginLimiter = newRateLimiter(loginRatePerSec, loginBurst)
+
 // ===================== 저장소(PostgreSQL, Redis) =====================
 
 // 서버 전체에서 공유하는 저장소 연결입니다. (서버 시작 때 initStorage 가 채웁니다)
@@ -75,12 +222,22 @@ var (
 	rdb *redis.Client // Redis 연결 통로입니다. (세션 토큰 저장용)
 )
 
-// 환경변수 값을 읽고, 비어 있으면 기본값을 돌려주는 도우미 함수입니다.
+// 환경변수 값을 읽고, 비어 있으면 기본값을 돌려주는 도우미 함수입니다. (비밀이 아닌 설정에만 사용합니다)
 func getEnv(name, fallback string) string {
 	value := os.Getenv(name) // 환경변수 값을 읽습니다.
 	// 비어 있다면
 	if value == "" {
 		return fallback // 기본값을 돌려줍니다.
+	}
+	return value // 설정된 값을 돌려줍니다.
+}
+
+// [보안] 반드시 있어야 하는 환경변수를 읽는 함수입니다. 비어 있으면 안내 문구를 남기고 서버를 즉시 중단합니다. (Fail-Fast)
+func mustGetEnv(name, hint string) string {
+	value := strings.TrimSpace(os.Getenv(name)) // 환경변수 값을 읽고 앞뒤 공백을 지웁니다.
+	// 비어 있다면
+	if value == "" {
+		log.Fatalf("필수 환경변수 %s 가 비어 있습니다. %s (개발용 기본 비밀번호는 제거되었으므로, 값 없이는 서버를 시작하지 않습니다)", name, hint) // 이유와 해결법을 알리고 종료합니다.
 	}
 	return value // 설정된 값을 돌려줍니다.
 }
@@ -97,10 +254,15 @@ func playerTokenKey(playerID int64) string {
 
 // PostgreSQL 과 Redis 에 연결하고, 유저 테이블을 자동으로 만드는 함수입니다. (서버 시작 때 1번 실행)
 func initStorage() {
+	// ---------- 0) [보안] 필수 설정 검사 (Fail-Fast) ----------
+	// 연결을 시도하기 "전에" 먼저 검사합니다. 비밀번호가 없으면 여기서 서버가 멈춥니다.
+	databaseURL := mustGetEnv("DATABASE_URL", "예: postgres://사용자:비밀번호@postgres:5432/DB이름?sslmode=disable (docker-compose.yml 의 gameserver 환경변수와 .env 를 확인하세요)")
+	redisPassword := mustGetEnv("REDIS_PASSWORD", ".env 파일에 REDIS_PASSWORD 를 적었는지, compose 가 gameserver 에 전달하는지 확인하세요")
+	redisAddr := getEnv("REDIS_ADDR", defaultRedisAddr) // Redis 주소는 비밀이 아니므로 기본값을 허용합니다.
+
 	// ---------- 1) PostgreSQL 연결 ----------
-	databaseURL := getEnv("DATABASE_URL", defaultDatabaseURL) // 접속 주소를 정합니다. (환경변수 우선)
-	var err error                                             // 오류를 담을 변수입니다.
-	db, err = sql.Open("postgres", databaseURL)               // 연결 통로를 만듭니다. (이 시점에는 아직 실제로 접속하지 않습니다)
+	var err error                               // 오류를 담을 변수입니다.
+	db, err = sql.Open("postgres", databaseURL) // 연결 통로를 만듭니다. (이 시점에는 아직 실제로 접속하지 않습니다)
 	// 통로 만들기부터 실패했다면
 	if err != nil {
 		log.Fatal("PostgreSQL 설정 오류: ", err) // 이유를 기록하고 서버를 종료합니다.
@@ -121,7 +283,7 @@ func initStorage() {
 		}
 		// 마감 시각이 지났다면
 		if time.Now().After(deadline) {
-			log.Fatal("PostgreSQL 에 연결할 수 없습니다. docker-compose up -d 를 실행했는지 확인하세요: ", err) // 안내하고 종료합니다.
+			log.Fatal("PostgreSQL 에 연결할 수 없습니다. DB 컨테이너 상태와 DATABASE_URL 을 확인하세요: ", err) // 안내하고 종료합니다.
 		}
 		log.Println("PostgreSQL 준비를 기다리는 중...") // 기다린다고 알립니다.
 		time.Sleep(startupRetry)                        // 잠시 쉬었다가 다시 시도합니다.
@@ -147,8 +309,8 @@ func initStorage() {
 
 	// ---------- 3) Redis 연결 ----------
 	rdb = redis.NewClient(&redis.Options{
-		Addr:     getEnv("REDIS_ADDR", defaultRedisAddr),     // Redis 주소입니다.
-		Password: getEnv("REDIS_PASSWORD", defaultRedisPass), // Redis 비밀번호입니다.
+		Addr:     redisAddr,     // Redis 주소입니다.
+		Password: redisPassword, // Redis 비밀번호입니다. (위에서 비어 있지 않음을 이미 확인했습니다)
 	})
 	deadline = time.Now().Add(startupWait) // Redis 용 마감 시각을 새로 정합니다.
 	// 마감 전까지 반복해서 접속을 시도합니다.
@@ -162,7 +324,7 @@ func initStorage() {
 		}
 		// 마감이 지났다면
 		if time.Now().After(deadline) {
-			log.Fatal("Redis 에 연결할 수 없습니다. docker-compose up -d 를 실행했는지 확인하세요: ", err) // 안내하고 종료합니다.
+			log.Fatal("Redis 에 연결할 수 없습니다. Redis 컨테이너 상태와 REDIS_ADDR, REDIS_PASSWORD 를 확인하세요: ", err) // 안내하고 종료합니다.
 		}
 		log.Println("Redis 준비를 기다리는 중...") // 기다린다고 알립니다.
 		time.Sleep(startupRetry)                  // 잠시 쉽니다.
@@ -513,16 +675,16 @@ func (r *Room) run() {
 	for {
 		select {
 		case <-ticker.C: // 알람이 울렸다면 (틱 시간)
-			now := time.Now()                  // 지금 시각을 기록합니다.
-			elapsed := now.Sub(lastTick)       // 지난 틱 이후 실제로 흐른 시간입니다.
-			lastTick = now                     // 이번 틱 시각을 기록해 둡니다.
+			now := time.Now()            // 지금 시각을 기록합니다.
+			elapsed := now.Sub(lastTick) // 지난 틱 이후 실제로 흐른 시간입니다.
+			lastTick = now               // 이번 틱 시각을 기록해 둡니다.
 			// 서버가 순간 멈췄다 돌아와서 시간이 너무 많이 흘렀다면
 			if elapsed > maxTickDelta {
 				elapsed = maxTickDelta // 상한까지만 인정합니다. (캐릭터가 한 번에 튀지 않게 함)
 			}
-			r.mu.Lock()                              // 칠판을 읽고 고치는 동안 방 열쇠를 잠급니다.
-			r.tick++                                 // 틱 번호를 1 올립니다.
-			r.stepLocked(elapsed.Seconds(), now)     // 모든 플레이어를 서버가 직접 이동시킵니다.
+			r.mu.Lock()                          // 칠판을 읽고 고치는 동안 방 열쇠를 잠급니다.
+			r.tick++                             // 틱 번호를 1 올립니다.
+			r.stepLocked(elapsed.Seconds(), now) // 모든 플레이어를 서버가 직접 이동시킵니다.
 			// 이번 틱에서 칠판이 바뀌었다면
 			if r.dirty {
 				r.dirty = false            // 바뀜 표시를 끕니다.
@@ -555,15 +717,15 @@ func (rm *RoomManager) Join(c *Client) (*Room, bool) {
 				m.graceTimer.Stop() // 타이머를 멈춥니다. (더 이상 추방하지 않습니다)
 				m.graceTimer = nil  // 타이머 기록을 지웁니다.
 			}
-			m.client = c               // 새 연결을 이 자리에 다시 연결합니다.
-			m.inputX = 0               // [서버 권위] 입력을 정지 상태로 초기화합니다.
-			m.inputZ = 0               // 앞뒤 입력도 초기화합니다.
-			m.receivedSeq = 0          // [서버 권위] 새 연결은 입력 번호를 처음부터 다시 셉니다. (앱을 재시작하면 번호가 1부터 다시 시작하기 때문)
-			m.processedSeq = 0         // 처리된 번호도 함께 초기화합니다.
+			m.client = c                  // 새 연결을 이 자리에 다시 연결합니다.
+			m.inputX = 0                  // [서버 권위] 입력을 정지 상태로 초기화합니다.
+			m.inputZ = 0                  // 앞뒤 입력도 초기화합니다.
+			m.receivedSeq = 0             // [서버 권위] 새 연결은 입력 번호를 처음부터 다시 셉니다. (앱을 재시작하면 번호가 1부터 다시 시작하기 때문)
+			m.processedSeq = 0            // 처리된 번호도 함께 초기화합니다.
 			m.lastInputTime = time.Time{} // 마지막 입력 시각도 비웁니다.
-			m.windowStart = time.Now() // [안티치트] 입력 빈도 측정을 새로 시작합니다.
-			m.windowCount = 0          // 입력 수를 0으로 되돌립니다.
-			room.dirty = true          // 다른 사람들도 최신 상태를 받도록 표시합니다.
+			m.windowStart = time.Now()    // [안티치트] 입력 빈도 측정을 새로 시작합니다.
+			m.windowCount = 0             // 입력 수를 0으로 되돌립니다.
+			room.dirty = true             // 다른 사람들도 최신 상태를 받도록 표시합니다.
 			// 복귀한 사람에게 방의 최신 칠판 사진을 즉시 보내 줍니다.
 			if snap := room.snapshotLocked(); snap != nil {
 				c.Enqueue(snap) // 우편함에 넣습니다.
@@ -731,7 +893,7 @@ var upgrader = websocket.Upgrader{
 }
 
 // [보안] 웹소켓 접속 요청에서 토큰을 꺼내는 함수입니다.
-// 1순위: Authorization: Bearer <토큰> 헤더 / 2순위(헤더가 아예 없을 때만, 허용 시): 주소의 ?token=... 값
+// 1순위: Authorization: Bearer <토큰> 헤더 / 2순위(헤더가 아예 없을 때만, ALLOW_QUERY_TOKEN=true 일 때만): 주소의 ?token=... 값
 func extractToken(r *http.Request) string {
 	header := strings.TrimSpace(r.Header.Get("Authorization")) // 헤더 값을 꺼내 앞뒤 공백을 지웁니다.
 	// 헤더가 있다면
@@ -743,7 +905,7 @@ func extractToken(r *http.Request) string {
 		}
 		return "" // 헤더가 있는데 형식이 틀리면 보조 방식으로 넘어가지 않고 인증 실패로 처리합니다.
 	}
-	// 헤더가 없고 쿼리 방식이 허용되어 있다면 (브라우저/WebGL 테스트 편의용)
+	// 헤더가 없고 쿼리 방식이 허용되어 있다면 (브라우저/WebGL 테스트 편의용, 기본은 차단입니다)
 	if allowQueryToken {
 		return r.URL.Query().Get("token") // 주소 뒤의 ?token=... 값을 돌려줍니다.
 	}
@@ -770,6 +932,16 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		// 다른 방식이면 "허용되지 않는 방식"이라고 돌려보냅니다.
 		http.Error(w, "POST 방식만 사용할 수 있습니다", http.StatusMethodNotAllowed)
 		return // 여기서 함수를 끝냅니다.
+	}
+
+	// [보안] 진짜 접속자 IP 를 알아냅니다. (Caddy 뒤에서도 실제 사용자 IP 가 나옵니다)
+	ip := getClientIP(r)
+	// [보안] 이 IP 의 로그인 요청이 허용량(초당 2회, 버스트 5회)을 넘었다면
+	if !loginLimiter.Allow(ip) {
+		log.Printf("[보안] 로그인 요청 횟수 초과로 차단합니다: IP=%s", ip) // 차단 기록을 남깁니다.
+		w.Header().Set("Retry-After", "1")                          // "1초 뒤에 다시 시도하세요"라고 알립니다.
+		http.Error(w, "요청이 너무 많습니다. 잠시 후 다시 시도하세요", http.StatusTooManyRequests) // 429 를 돌려줍니다.
+		return                                                      // DB 와 Redis 를 건드리지 않고 여기서 끝냅니다.
 	}
 
 	// 유니티가 보낸 데이터를 읽습니다. 최대 1MB까지만 읽어 서버를 보호합니다.
@@ -829,7 +1001,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		res.PlayerId = playerID  // DB 가 배정한 플레이어 번호를 담습니다.
 		res.SessionToken = token // 발급한 세션 토큰을 담습니다.
 		res.Message = "로그인 성공"  // 안내 문구를 적습니다.
-		log.Printf("로그인: 기기=%s, 플레이어번호=%d, 토큰 유효시간=%v", req.DeviceId, playerID, tokenTTL) // 서버 화면에 기록을 남깁니다. (토큰은 보안상 기록하지 않습니다)
+		log.Printf("로그인: IP=%s, 기기=%s, 플레이어번호=%d, 토큰 유효시간=%v", ip, req.DeviceId, playerID, tokenTTL) // 서버 화면에 기록을 남깁니다. (토큰은 보안상 기록하지 않습니다)
 	}
 
 	// 응답 양식을 전송 가능한 데이터로 "포장"합니다.
@@ -848,14 +1020,16 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 
 // 실시간 입력 처리(WebSocket)를 담당하는 함수입니다. 유니티가 /ws 주소로 접속합니다.
 func wsHandler(w http.ResponseWriter, r *http.Request) {
-	// [보안] 요청에서 토큰을 꺼냅니다. (헤더 우선, 헤더가 없을 때만 주소의 ?token= 보조)
+	ip := getClientIP(r) // [보안] 진짜 접속자 IP 를 알아냅니다. (차단 로그와 입장 로그에 씁니다)
+
+	// [보안] 요청에서 토큰을 꺼냅니다. (헤더 우선, 헤더가 없을 때만 그리고 허용했을 때만 주소의 ?token= 보조)
 	token := extractToken(r)
 	// 토큰이 아예 없다면
 	if token == "" {
 		// "인증 필요"(401)라고 알리고 즉시 차단합니다. 유니티는 이 401을 보고 재로그인합니다.
 		http.Error(w, "세션 토큰이 필요합니다", http.StatusUnauthorized)
-		log.Println("웹소켓 차단: 토큰 없음", r.RemoteAddr) // 차단 기록을 남깁니다.
-		return                                       // 함수를 끝냅니다.
+		log.Println("웹소켓 차단: 토큰 없음 IP=" + ip) // 차단 기록을 남깁니다.
+		return                                    // 함수를 끝냅니다.
 	}
 
 	// Redis 조회에 줄 제한시간을 정합니다.
@@ -874,7 +1048,7 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		// "인증 실패"(401)라고 알리고 즉시 차단합니다. 유니티는 이 401을 보고 새 토큰을 받으러 갑니다.
 		http.Error(w, "유효하지 않거나 만료된 세션 토큰입니다", http.StatusUnauthorized)
-		log.Println("웹소켓 차단: 잘못되었거나 만료된 토큰", r.RemoteAddr) // 차단 기록을 남깁니다.
+		log.Println("웹소켓 차단: 잘못되었거나 만료된 토큰 IP=" + ip) // 차단 기록을 남깁니다.
 		return                                                  // 함수를 끝냅니다.
 	}
 
@@ -915,9 +1089,9 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 	room, resumed := roomManager.Join(client)
 	// 재접속으로 복귀했다면
 	if resumed {
-		log.Printf("플레이어 %d 재접속 복귀 -> 방 %d (현재 %d/%d명)", playerID, room.id, room.Count(), maxRoomPlayers) // 복귀 기록을 남깁니다.
+		log.Printf("플레이어 %d 재접속 복귀 -> 방 %d (현재 %d/%d명, IP=%s)", playerID, room.id, room.Count(), maxRoomPlayers, ip) // 복귀 기록을 남깁니다.
 	} else {
-		log.Printf("플레이어 %d 입장 -> 방 %d (현재 %d/%d명)", playerID, room.id, room.Count(), maxRoomPlayers) // 신규 입장 기록을 남깁니다.
+		log.Printf("플레이어 %d 입장 -> 방 %d (현재 %d/%d명, IP=%s)", playerID, room.id, room.Count(), maxRoomPlayers, ip) // 신규 입장 기록을 남깁니다.
 	}
 
 	// 이 함수가 끝날 때(연결이 끊길 때) 자동으로 실행할 정리 작업입니다.
@@ -978,25 +1152,43 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		kick := room.SetInput(client, inputX, inputZ, input.GetSequenceId())
 		// 입력 도배 공격이라서 내보내야 한다면
 		if kick {
-			log.Printf("[안티치트] 플레이어 %d 를 입력 도배로 퇴장시킵니다.", playerID) // 기록을 남깁니다.
-			roomManager.LeaveNow(room, client)                                // 유예 없이 즉시 방에서 지웁니다.
-			return                                                            // 함수를 끝냅니다. (위의 정리 작업이 연결을 닫습니다)
+			log.Printf("[안티치트] 플레이어 %d 를 입력 도배로 퇴장시킵니다. (IP=%s)", playerID, ip) // 기록을 남깁니다.
+			roomManager.LeaveNow(room, client)                                           // 유예 없이 즉시 방에서 지웁니다.
+			return                                                                       // 함수를 끝냅니다. (위의 정리 작업이 연결을 닫습니다)
 		}
 	}
 }
 
 // 프로그램이 시작되면 가장 먼저 실행되는 함수입니다.
 func main() {
-	initStorage() // PostgreSQL 과 Redis 에 연결하고, players 테이블을 자동으로 만듭니다. (실패하면 서버가 시작되지 않습니다)
+	// [보안] 환경변수 ALLOW_QUERY_TOKEN 이 "true" 일 때만 쿼리 토큰 방식을 켭니다. (비어 있거나 다른 값이면 꺼짐)
+	allowQueryToken, _ = strconv.ParseBool(strings.TrimSpace(os.Getenv("ALLOW_QUERY_TOKEN")))
+	// 쿼리 토큰이 켜져 있다면
+	if allowQueryToken {
+		log.Println("[경고] ALLOW_QUERY_TOKEN=true : 주소에 토큰이 노출되는 방식이 허용되어 있습니다. WebGL 테스트가 아니라면 끄세요.") // 경고를 남깁니다.
+	}
 
-	http.HandleFunc("/", homeHandler)       // 기본 주소(/)로 오면 안내 화면을 보여 줍니다.
-	http.HandleFunc("/login", loginHandler) // /login 주소로 오면 로그인 처리 함수를 실행합니다.
-	http.HandleFunc("/ws", wsHandler)       // /ws 주소로 오면 실시간 처리 함수를 실행합니다.
+	initStorage() // 필수 환경변수를 검사하고, PostgreSQL 과 Redis 에 연결하고, players 테이블을 만듭니다. (실패하면 서버가 시작되지 않습니다)
+
+	go loginLimiter.janitor() // 오래된 IP 기록을 주기적으로 청소하는 고루틴을 시작합니다.
+
+	// 주소별로 처리할 함수를 등록하는 안내판(라우터)을 만듭니다.
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", homeHandler)       // 기본 주소(/)로 오면 안내 화면을 보여 줍니다.
+	mux.HandleFunc("/login", loginHandler) // /login 주소로 오면 로그인 처리 함수를 실행합니다.
+	mux.HandleFunc("/ws", wsHandler)       // /ws 주소로 오면 실시간 처리 함수를 실행합니다.
 
 	// 서버가 접속을 기다릴 주소를 정합니다. 환경변수 GAME_LISTEN_ADDR 이 있으면 그 값을 쓰고, 없으면 기본값을 씁니다.
 	addr := getEnv("GAME_LISTEN_ADDR", defaultListenAddr)
 
-	log.Printf("서버 시작: %s 에서 접속을 기다립니다... (틱 %v, 이동속도 %.1f, 토큰 유효시간 %v, 쿼리 토큰 허용=%v)", addr, tickInterval, serverMoveSpeed, tokenTTL, allowQueryToken) // 시작 안내를 남깁니다.
+	// [보안] 헤더를 너무 천천히 보내는 연결을 끊는 설정이 들어간 서버를 만듭니다. (웹소켓 연결에는 영향이 없습니다)
+	server := &http.Server{
+		Addr:              addr,              // 접속을 기다릴 주소입니다.
+		Handler:           mux,               // 위에서 만든 안내판을 연결합니다.
+		ReadHeaderTimeout: headerReadTimeout, // 요청 헤더를 이 시간 안에 다 받지 못하면 연결을 끊습니다.
+	}
+
+	log.Printf("서버 시작: %s 에서 접속을 기다립니다... (틱 %v, 이동속도 %.1f, 토큰 유효시간 %v, 쿼리 토큰 허용=%v, 로그인 제한=초당 %.0f회/버스트 %.0f회)", addr, tickInterval, serverMoveSpeed, tokenTTL, allowQueryToken, loginRatePerSec, loginBurst) // 시작 안내를 남깁니다.
 	// 주소를 열고 접속을 기다립니다. 문제가 생기면 그 이유를 기록하고 종료합니다. (암호화는 앞단의 Caddy 가 담당합니다)
-	log.Fatal(http.ListenAndServe(addr, nil))
+	log.Fatal(server.ListenAndServe())
 }
