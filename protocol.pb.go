@@ -144,7 +144,7 @@ func (x *LoginResponse) GetSessionToken() string {
 	return ""
 }
 
-// [3D 좌표] X, Y, Z 위치 값을 하나로 묶은 보조 양식입니다.
+// [3D 좌표] X, Y, Z 위치 값을 하나로 묶은 보조 양식입니다. (탑다운 게임에서는 주로 X, Z 평면을 씁니다)
 type Vector3 struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 좌우 위치입니다.
@@ -208,7 +208,7 @@ func (x *Vector3) GetZ() float32 {
 	return 0
 }
 
-// [이동 동기화] (구버전, 8단계부터 서버가 사용하지 않습니다) 기존 클라이언트 호환을 위해 남겨 둡니다.
+// [이동 동기화] (구버전, 서버가 사용하지 않습니다) 기존 클라이언트 호환을 위해 남겨 둡니다.
 type MoveSync struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 움직인 캐릭터의 플레이어 번호입니다.
@@ -263,7 +263,7 @@ func (x *MoveSync) GetPosition() *Vector3 {
 	return nil
 }
 
-// [새로 추가] [플레이어 입력] 유니티 -> 서버: "나는 지금 이 방향 키를 누르고 있어요" (좌표가 아니라 입력만 보냅니다)
+// [플레이어 입력] 유니티 -> 서버: "나는 지금 이 방향 키를 누르고 있어요" (좌표가 아니라 입력만 보냅니다)
 type PlayerInput struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 좌우 입력입니다. -1(왼쪽) ~ 1(오른쪽). 서버가 크기를 1 이하로 정규화하므로 더 큰 값을 보내도 소용없습니다.
@@ -327,17 +327,32 @@ func (x *PlayerInput) GetSequenceId() uint32 {
 	return 0
 }
 
-// [플레이어 상태] 한 명의 플레이어 번호와 최신 위치를 묶은 양식입니다. (스냅샷 안에 여러 개 들어갑니다)
+// [플레이어 상태] 한 명의 플레이어 정보를 묶은 양식입니다. (스냅샷 안에 여러 개 들어갑니다)
 type PlayerState struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 이 상태의 주인인 플레이어 번호입니다.
 	PlayerId int64 `protobuf:"varint,1,opt,name=player_id,json=playerId,proto3" json:"player_id,omitempty"`
-	// 이 플레이어의 가장 최근 위치입니다. (서버가 직접 계산한 값입니다)
+	// 이 플레이어의 가장 최근 위치입니다. (서버가 직접 계산한 확정 값입니다)
 	Position *Vector3 `protobuf:"bytes,2,opt,name=position,proto3" json:"position,omitempty"`
-	// [새로 추가] 서버가 이 플레이어의 입력 중 "마지막으로 실제 반영한" 입력 순서 번호입니다.
+	// 서버가 이 플레이어의 입력 중 "마지막으로 실제 반영한" 입력 순서 번호입니다. (position 은 이 입력이 끝난 직후의 좌표입니다)
 	LastProcessedSeq uint32 `protobuf:"varint,3,opt,name=last_processed_seq,json=lastProcessedSeq,proto3" json:"last_processed_seq,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// ----- [12단계 추가] 전투와 성장 정보 (번호 4번부터 이어서 추가했습니다) -----
+	// 현재 체력입니다.
+	Hp float32 `protobuf:"fixed32,4,opt,name=hp,proto3" json:"hp,omitempty"`
+	// 최대 체력입니다. (체력 바를 그릴 때 hp ÷ max_hp 로 비율을 구합니다)
+	MaxHp float32 `protobuf:"fixed32,5,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	// 현재 레벨입니다. (1부터 시작)
+	Level int32 `protobuf:"varint,6,opt,name=level,proto3" json:"level,omitempty"`
+	// 현재 레벨에서 모은 경험치입니다.
+	Exp int32 `protobuf:"varint,7,opt,name=exp,proto3" json:"exp,omitempty"`
+	// 다음 레벨로 올라가기 위해 필요한 경험치입니다. (경험치 바를 그릴 때 exp ÷ next_exp)
+	NextExp int32 `protobuf:"varint,8,opt,name=next_exp,json=nextExp,proto3" json:"next_exp,omitempty"`
+	// 사망(관전) 상태인지 나타냅니다. true 면 죽어서 관전 중입니다.
+	IsDead bool `protobuf:"varint,9,opt,name=is_dead,json=isDead,proto3" json:"is_dead,omitempty"`
+	// 지금까지 고른 스킬 카드들의 ID 목록입니다. (예: "C01", "C07")
+	ActiveCards   []string `protobuf:"bytes,10,rep,name=active_cards,json=activeCards,proto3" json:"active_cards,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PlayerState) Reset() {
@@ -391,59 +406,53 @@ func (x *PlayerState) GetLastProcessedSeq() uint32 {
 	return 0
 }
 
-// [방 스냅샷] 서버 -> 유니티: 방 안 "모든 사람"의 최신 위치 목록을 한 번에 묶은 패킷입니다.
-type RoomSnapshot struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// 방에 있는 모든 플레이어의 상태 목록입니다. (repeated = 여러 개)
-	Players []*PlayerState `protobuf:"bytes,1,rep,name=players,proto3" json:"players,omitempty"`
-	// [새로 추가] 이 스냅샷이 만들어진 서버 틱 번호입니다. (방이 만들어진 뒤 흐른 틱 횟수)
-	ServerTick    uint32 `protobuf:"varint,2,opt,name=server_tick,json=serverTick,proto3" json:"server_tick,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RoomSnapshot) Reset() {
-	*x = RoomSnapshot{}
-	mi := &file_protocol_proto_msgTypes[6]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RoomSnapshot) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RoomSnapshot) ProtoMessage() {}
-
-func (x *RoomSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[6]
+func (x *PlayerState) GetHp() float32 {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RoomSnapshot.ProtoReflect.Descriptor instead.
-func (*RoomSnapshot) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{6}
-}
-
-func (x *RoomSnapshot) GetPlayers() []*PlayerState {
-	if x != nil {
-		return x.Players
-	}
-	return nil
-}
-
-func (x *RoomSnapshot) GetServerTick() uint32 {
-	if x != nil {
-		return x.ServerTick
+		return x.Hp
 	}
 	return 0
+}
+
+func (x *PlayerState) GetMaxHp() float32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *PlayerState) GetLevel() int32 {
+	if x != nil {
+		return x.Level
+	}
+	return 0
+}
+
+func (x *PlayerState) GetExp() int32 {
+	if x != nil {
+		return x.Exp
+	}
+	return 0
+}
+
+func (x *PlayerState) GetNextExp() int32 {
+	if x != nil {
+		return x.NextExp
+	}
+	return 0
+}
+
+func (x *PlayerState) GetIsDead() bool {
+	if x != nil {
+		return x.IsDead
+	}
+	return false
+}
+
+func (x *PlayerState) GetActiveCards() []string {
+	if x != nil {
+		return x.ActiveCards
+	}
+	return nil
 }
 
 // [플레이어 입장] 서버 -> 유니티: "새 사람이 방에 들어왔어요" (캐릭터 생성용)
@@ -459,7 +468,7 @@ type PlayerEnter struct {
 
 func (x *PlayerEnter) Reset() {
 	*x = PlayerEnter{}
-	mi := &file_protocol_proto_msgTypes[7]
+	mi := &file_protocol_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -471,7 +480,7 @@ func (x *PlayerEnter) String() string {
 func (*PlayerEnter) ProtoMessage() {}
 
 func (x *PlayerEnter) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[7]
+	mi := &file_protocol_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -484,7 +493,7 @@ func (x *PlayerEnter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerEnter.ProtoReflect.Descriptor instead.
 func (*PlayerEnter) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{7}
+	return file_protocol_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *PlayerEnter) GetPlayerId() int64 {
@@ -512,7 +521,7 @@ type PlayerLeave struct {
 
 func (x *PlayerLeave) Reset() {
 	*x = PlayerLeave{}
-	mi := &file_protocol_proto_msgTypes[8]
+	mi := &file_protocol_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -524,7 +533,7 @@ func (x *PlayerLeave) String() string {
 func (*PlayerLeave) ProtoMessage() {}
 
 func (x *PlayerLeave) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[8]
+	mi := &file_protocol_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -537,7 +546,7 @@ func (x *PlayerLeave) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerLeave.ProtoReflect.Descriptor instead.
 func (*PlayerLeave) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{8}
+	return file_protocol_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *PlayerLeave) GetPlayerId() int64 {
@@ -547,7 +556,7 @@ func (x *PlayerLeave) GetPlayerId() int64 {
 	return 0
 }
 
-// [위치 보정] (8단계부터 서버가 사용하지 않습니다) 기존 클라이언트 호환을 위해 남겨 둡니다.
+// [위치 보정] (서버가 사용하지 않습니다) 기존 클라이언트 호환을 위해 남겨 둡니다.
 type PositionCorrection struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 서버가 정상이라고 확인한 마지막 좌표입니다.
@@ -558,7 +567,7 @@ type PositionCorrection struct {
 
 func (x *PositionCorrection) Reset() {
 	*x = PositionCorrection{}
-	mi := &file_protocol_proto_msgTypes[9]
+	mi := &file_protocol_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -570,7 +579,7 @@ func (x *PositionCorrection) String() string {
 func (*PositionCorrection) ProtoMessage() {}
 
 func (x *PositionCorrection) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[9]
+	mi := &file_protocol_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -583,7 +592,7 @@ func (x *PositionCorrection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PositionCorrection.ProtoReflect.Descriptor instead.
 func (*PositionCorrection) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{9}
+	return file_protocol_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *PositionCorrection) GetPosition() *Vector3 {
@@ -593,8 +602,690 @@ func (x *PositionCorrection) GetPosition() *Vector3 {
 	return nil
 }
 
+// [공격 입력] 유니티 -> 서버: "이 방향으로 쏠게요" (좌표나 명중 결과가 아니라 "방향"만 보냅니다. 맞았는지는 서버가 판정합니다)
+type PlayerAttack struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 발사 방향의 좌우 성분입니다. (서버가 길이를 1로 정규화합니다)
+	DirX float32 `protobuf:"fixed32,1,opt,name=dir_x,json=dirX,proto3" json:"dir_x,omitempty"`
+	// 발사 방향의 앞뒤 성분입니다. (서버가 길이를 1로 정규화합니다)
+	DirZ float32 `protobuf:"fixed32,2,opt,name=dir_z,json=dirZ,proto3" json:"dir_z,omitempty"`
+	// 오토에임으로 쐈는지 나타냅니다. true 면 서버가 가장 가까운 적 방향으로 보정할 수 있습니다. (조준 방향은 참고용으로 함께 보냅니다)
+	IsAutoAim     bool `protobuf:"varint,3,opt,name=is_auto_aim,json=isAutoAim,proto3" json:"is_auto_aim,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlayerAttack) Reset() {
+	*x = PlayerAttack{}
+	mi := &file_protocol_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlayerAttack) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlayerAttack) ProtoMessage() {}
+
+func (x *PlayerAttack) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlayerAttack.ProtoReflect.Descriptor instead.
+func (*PlayerAttack) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *PlayerAttack) GetDirX() float32 {
+	if x != nil {
+		return x.DirX
+	}
+	return 0
+}
+
+func (x *PlayerAttack) GetDirZ() float32 {
+	if x != nil {
+		return x.DirZ
+	}
+	return 0
+}
+
+func (x *PlayerAttack) GetIsAutoAim() bool {
+	if x != nil {
+		return x.IsAutoAim
+	}
+	return false
+}
+
+// [레벨업 카드 선택] 유니티 -> 서버: "제시된 3장 중 이 카드를 고를게요"
+type SelectCard struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 선택한 카드의 순번입니다. 0, 1, 2 중 하나입니다. (서버가 제시한 LevelUpChoices 의 card_ids 순서와 같습니다)
+	// 카드 ID 글자를 보내지 않고 순번만 보내는 이유: 서버가 제시하지 않은 카드를 임의로 고르는 조작을 막기 위해서입니다.
+	CardIndex     int32 `protobuf:"varint,1,opt,name=card_index,json=cardIndex,proto3" json:"card_index,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SelectCard) Reset() {
+	*x = SelectCard{}
+	mi := &file_protocol_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SelectCard) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SelectCard) ProtoMessage() {}
+
+func (x *SelectCard) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SelectCard.ProtoReflect.Descriptor instead.
+func (*SelectCard) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *SelectCard) GetCardIndex() int32 {
+	if x != nil {
+		return x.CardIndex
+	}
+	return 0
+}
+
+// [클라이언트 패킷 포장지] 유니티 -> 서버로 가는 모든 패킷은 이 포장지에 담깁니다.
+// oneof = "아래 3가지 중 딱 하나만 들어 있다"는 뜻입니다. 서버는 무엇이 들어 있는지 보고 처리합니다.
+type ClientMessage struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Payload:
+	//
+	//	*ClientMessage_Input
+	//	*ClientMessage_Attack
+	//	*ClientMessage_SelectCard
+	Payload       isClientMessage_Payload `protobuf_oneof:"payload"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientMessage) Reset() {
+	*x = ClientMessage{}
+	mi := &file_protocol_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientMessage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientMessage) ProtoMessage() {}
+
+func (x *ClientMessage) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientMessage.ProtoReflect.Descriptor instead.
+func (*ClientMessage) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ClientMessage) GetPayload() isClientMessage_Payload {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *ClientMessage) GetInput() *PlayerInput {
+	if x != nil {
+		if x, ok := x.Payload.(*ClientMessage_Input); ok {
+			return x.Input
+		}
+	}
+	return nil
+}
+
+func (x *ClientMessage) GetAttack() *PlayerAttack {
+	if x != nil {
+		if x, ok := x.Payload.(*ClientMessage_Attack); ok {
+			return x.Attack
+		}
+	}
+	return nil
+}
+
+func (x *ClientMessage) GetSelectCard() *SelectCard {
+	if x != nil {
+		if x, ok := x.Payload.(*ClientMessage_SelectCard); ok {
+			return x.SelectCard
+		}
+	}
+	return nil
+}
+
+type isClientMessage_Payload interface {
+	isClientMessage_Payload()
+}
+
+type ClientMessage_Input struct {
+	// 이동 입력입니다. (기존 PlayerInput 을 그대로 담습니다)
+	Input *PlayerInput `protobuf:"bytes,1,opt,name=input,proto3,oneof"`
+}
+
+type ClientMessage_Attack struct {
+	// 공격 입력입니다.
+	Attack *PlayerAttack `protobuf:"bytes,2,opt,name=attack,proto3,oneof"`
+}
+
+type ClientMessage_SelectCard struct {
+	// 레벨업 카드 선택입니다.
+	SelectCard *SelectCard `protobuf:"bytes,3,opt,name=select_card,json=selectCard,proto3,oneof"`
+}
+
+func (*ClientMessage_Input) isClientMessage_Payload() {}
+
+func (*ClientMessage_Attack) isClientMessage_Payload() {}
+
+func (*ClientMessage_SelectCard) isClientMessage_Payload() {}
+
+// [투사체 상태] 지금 날아가고 있는 총알(투사체) 하나의 정보입니다. (스냅샷 안에 여러 개 들어갑니다)
+type ProjectileState struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 투사체 고유 번호입니다. (클라이언트가 같은 총알을 계속 추적하는 용도)
+	ProjectileId int64 `protobuf:"varint,1,opt,name=projectile_id,json=projectileId,proto3" json:"projectile_id,omitempty"`
+	// 이 투사체를 쏜 플레이어 번호입니다. (색상 구분, 킬 판정 표시용)
+	OwnerId int64 `protobuf:"varint,2,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
+	// 투사체의 현재 위치입니다. (서버가 직접 계산한 값입니다)
+	Position *Vector3 `protobuf:"bytes,3,opt,name=position,proto3" json:"position,omitempty"`
+	// 투사체의 반지름(m)입니다. (화면에 그릴 크기이자 서버 충돌 판정에 쓰는 크기입니다)
+	Radius        float32 `protobuf:"fixed32,4,opt,name=radius,proto3" json:"radius,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectileState) Reset() {
+	*x = ProjectileState{}
+	mi := &file_protocol_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectileState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectileState) ProtoMessage() {}
+
+func (x *ProjectileState) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectileState.ProtoReflect.Descriptor instead.
+func (*ProjectileState) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ProjectileState) GetProjectileId() int64 {
+	if x != nil {
+		return x.ProjectileId
+	}
+	return 0
+}
+
+func (x *ProjectileState) GetOwnerId() int64 {
+	if x != nil {
+		return x.OwnerId
+	}
+	return 0
+}
+
+func (x *ProjectileState) GetPosition() *Vector3 {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+func (x *ProjectileState) GetRadius() float32 {
+	if x != nil {
+		return x.Radius
+	}
+	return 0
+}
+
+// [방 스냅샷] 서버 -> 유니티: 방 안 "모든 사람"의 최신 상태 목록을 한 번에 묶은 패킷입니다. (20Hz)
+type RoomSnapshot struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 방에 있는 모든 플레이어의 상태 목록입니다. (repeated = 여러 개)
+	Players []*PlayerState `protobuf:"bytes,1,rep,name=players,proto3" json:"players,omitempty"`
+	// 이 스냅샷이 만들어진 서버 틱 번호입니다. (방이 만들어진 뒤 흐른 틱 횟수)
+	ServerTick uint32 `protobuf:"varint,2,opt,name=server_tick,json=serverTick,proto3" json:"server_tick,omitempty"`
+	// ----- [12단계 추가] 전투와 자기장 정보 (번호 3번부터 이어서 추가했습니다) -----
+	// 지금 날아가고 있는 모든 투사체 목록입니다.
+	Projectiles []*ProjectileState `protobuf:"bytes,3,rep,name=projectiles,proto3" json:"projectiles,omitempty"`
+	// 사각형 자기장의 현재 안전 구역 "반변 길이"(m)입니다. 중심(0,0)에서 한쪽 끝까지 거리이며, 예: 30.0 이면 60m×60m 전체 맵, 줄어들면 안전 구역이 작아집니다.
+	SafeBound float32 `protobuf:"fixed32,4,opt,name=safe_bound,json=safeBound,proto3" json:"safe_bound,omitempty"`
+	// 매치가 시작된 뒤 흐른 시간(초)입니다. (남은 시간 표시, 페이즈 진행 확인용)
+	MatchTime float32 `protobuf:"fixed32,5,opt,name=match_time,json=matchTime,proto3" json:"match_time,omitempty"`
+	// 현재 페이즈 번호입니다. (예: 0 = 대기, 1 = 초반, 2 = 중반, 3 = 자기장 축소 ... 구체적 의미는 기획서 기준으로 서버/클라이언트가 약속합니다)
+	Phase         int32 `protobuf:"varint,6,opt,name=phase,proto3" json:"phase,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RoomSnapshot) Reset() {
+	*x = RoomSnapshot{}
+	mi := &file_protocol_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RoomSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RoomSnapshot) ProtoMessage() {}
+
+func (x *RoomSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RoomSnapshot.ProtoReflect.Descriptor instead.
+func (*RoomSnapshot) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *RoomSnapshot) GetPlayers() []*PlayerState {
+	if x != nil {
+		return x.Players
+	}
+	return nil
+}
+
+func (x *RoomSnapshot) GetServerTick() uint32 {
+	if x != nil {
+		return x.ServerTick
+	}
+	return 0
+}
+
+func (x *RoomSnapshot) GetProjectiles() []*ProjectileState {
+	if x != nil {
+		return x.Projectiles
+	}
+	return nil
+}
+
+func (x *RoomSnapshot) GetSafeBound() float32 {
+	if x != nil {
+		return x.SafeBound
+	}
+	return 0
+}
+
+func (x *RoomSnapshot) GetMatchTime() float32 {
+	if x != nil {
+		return x.MatchTime
+	}
+	return 0
+}
+
+func (x *RoomSnapshot) GetPhase() int32 {
+	if x != nil {
+		return x.Phase
+	}
+	return 0
+}
+
+// [경험치 보석 생성] 서버 -> 유니티: "맵에 경험치 보석이 생겼어요" (화면에 보석을 그리는 용도)
+type SpawnGem struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 보석 고유 번호입니다. (획득 이벤트와 짝을 맞추는 용도)
+	GemId int64 `protobuf:"varint,1,opt,name=gem_id,json=gemId,proto3" json:"gem_id,omitempty"`
+	// 보석이 놓인 위치입니다.
+	Position *Vector3 `protobuf:"bytes,2,opt,name=position,proto3" json:"position,omitempty"`
+	// 이 보석을 주우면 얻는 경험치량입니다. (크기/색상 구분용으로도 씁니다)
+	ExpAmount     int32 `protobuf:"varint,3,opt,name=exp_amount,json=expAmount,proto3" json:"exp_amount,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SpawnGem) Reset() {
+	*x = SpawnGem{}
+	mi := &file_protocol_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SpawnGem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SpawnGem) ProtoMessage() {}
+
+func (x *SpawnGem) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SpawnGem.ProtoReflect.Descriptor instead.
+func (*SpawnGem) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *SpawnGem) GetGemId() int64 {
+	if x != nil {
+		return x.GemId
+	}
+	return 0
+}
+
+func (x *SpawnGem) GetPosition() *Vector3 {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+func (x *SpawnGem) GetExpAmount() int32 {
+	if x != nil {
+		return x.ExpAmount
+	}
+	return 0
+}
+
+// [경험치 보석 획득] 서버 -> 유니티: "누가 그 보석을 주웠어요" (화면에서 보석을 지우는 용도)
+type CollectGem struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 획득된 보석의 번호입니다. (SpawnGem 의 gem_id 와 같습니다)
+	GemId int64 `protobuf:"varint,1,opt,name=gem_id,json=gemId,proto3" json:"gem_id,omitempty"`
+	// 보석을 주운 플레이어 번호입니다.
+	CollectorId   int64 `protobuf:"varint,2,opt,name=collector_id,json=collectorId,proto3" json:"collector_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CollectGem) Reset() {
+	*x = CollectGem{}
+	mi := &file_protocol_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CollectGem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CollectGem) ProtoMessage() {}
+
+func (x *CollectGem) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CollectGem.ProtoReflect.Descriptor instead.
+func (*CollectGem) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *CollectGem) GetGemId() int64 {
+	if x != nil {
+		return x.GemId
+	}
+	return 0
+}
+
+func (x *CollectGem) GetCollectorId() int64 {
+	if x != nil {
+		return x.CollectorId
+	}
+	return 0
+}
+
+// [레벨업 카드 선택지] 서버 -> 유니티(해당 플레이어 한 명에게만): "레벨업! 이 3장 중에서 고르세요"
+// 주의: 본인에게만 보내는 것은 서버 코드가 보장합니다. (.proto 는 받는 사람을 정하지 못합니다)
+type LevelUpChoices struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 이 카드 선택지를 받는 플레이어 번호입니다. (본인 확인용)
+	TargetPlayerId int64 `protobuf:"varint,1,opt,name=target_player_id,json=targetPlayerId,proto3" json:"target_player_id,omitempty"`
+	// 서버가 무작위로 뽑은 카드 ID 3개입니다. (예: "C01", "C07", "C12") 순서가 곧 SelectCard 의 card_index(0, 1, 2)입니다.
+	CardIds       []string `protobuf:"bytes,2,rep,name=card_ids,json=cardIds,proto3" json:"card_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LevelUpChoices) Reset() {
+	*x = LevelUpChoices{}
+	mi := &file_protocol_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LevelUpChoices) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LevelUpChoices) ProtoMessage() {}
+
+func (x *LevelUpChoices) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LevelUpChoices.ProtoReflect.Descriptor instead.
+func (*LevelUpChoices) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *LevelUpChoices) GetTargetPlayerId() int64 {
+	if x != nil {
+		return x.TargetPlayerId
+	}
+	return 0
+}
+
+func (x *LevelUpChoices) GetCardIds() []string {
+	if x != nil {
+		return x.CardIds
+	}
+	return nil
+}
+
+// [최종 순위 한 줄] 결과 화면에 표시할 한 사람의 성적표입니다.
+type RankEntry struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 순위입니다. (1 = 우승)
+	Rank int32 `protobuf:"varint,1,opt,name=rank,proto3" json:"rank,omitempty"`
+	// 플레이어 번호입니다.
+	PlayerId int64 `protobuf:"varint,2,opt,name=player_id,json=playerId,proto3" json:"player_id,omitempty"`
+	// 이 플레이어가 버틴 시간(초)입니다. (생존 시간 순서를 정하는 기준)
+	SurviveTime float32 `protobuf:"fixed32,3,opt,name=survive_time,json=surviveTime,proto3" json:"survive_time,omitempty"`
+	// 이 플레이어가 쓰러뜨린 적의 수입니다.
+	Kills         int32 `protobuf:"varint,4,opt,name=kills,proto3" json:"kills,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RankEntry) Reset() {
+	*x = RankEntry{}
+	mi := &file_protocol_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RankEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RankEntry) ProtoMessage() {}
+
+func (x *RankEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RankEntry.ProtoReflect.Descriptor instead.
+func (*RankEntry) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *RankEntry) GetRank() int32 {
+	if x != nil {
+		return x.Rank
+	}
+	return 0
+}
+
+func (x *RankEntry) GetPlayerId() int64 {
+	if x != nil {
+		return x.PlayerId
+	}
+	return 0
+}
+
+func (x *RankEntry) GetSurviveTime() float32 {
+	if x != nil {
+		return x.SurviveTime
+	}
+	return 0
+}
+
+func (x *RankEntry) GetKills() int32 {
+	if x != nil {
+		return x.Kills
+	}
+	return 0
+}
+
+// [매치 종료] 서버 -> 유니티: "경기가 끝났어요. 승자는 이 사람입니다"
+type MatchEnd struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 최후의 1인(우승자) 플레이어 번호입니다. 시간 종료 등으로 승자가 가려지지 않았다면 0 입니다.
+	WinnerId int64 `protobuf:"varint,1,opt,name=winner_id,json=winnerId,proto3" json:"winner_id,omitempty"`
+	// 최종 순위 목록입니다. 1등부터 순서대로 들어 있습니다.
+	Rankings      []*RankEntry `protobuf:"bytes,2,rep,name=rankings,proto3" json:"rankings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MatchEnd) Reset() {
+	*x = MatchEnd{}
+	mi := &file_protocol_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MatchEnd) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MatchEnd) ProtoMessage() {}
+
+func (x *MatchEnd) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MatchEnd.ProtoReflect.Descriptor instead.
+func (*MatchEnd) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *MatchEnd) GetWinnerId() int64 {
+	if x != nil {
+		return x.WinnerId
+	}
+	return 0
+}
+
+func (x *MatchEnd) GetRankings() []*RankEntry {
+	if x != nil {
+		return x.Rankings
+	}
+	return nil
+}
+
 // [서버 패킷 포장지] 서버 -> 유니티로 가는 모든 패킷은 이 포장지에 담깁니다.
-// oneof = "아래 4가지 중 딱 하나만 들어 있다"는 뜻입니다. 유니티는 무엇이 들어 있는지 보고 처리합니다.
+// oneof = "아래 중 딱 하나만 들어 있다"는 뜻입니다. 유니티는 무엇이 들어 있는지 보고 처리합니다.
 type ServerMessage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Payload:
@@ -603,6 +1294,10 @@ type ServerMessage struct {
 	//	*ServerMessage_Enter
 	//	*ServerMessage_Leave
 	//	*ServerMessage_Correction
+	//	*ServerMessage_SpawnGem
+	//	*ServerMessage_CollectGem
+	//	*ServerMessage_LevelUpChoices
+	//	*ServerMessage_MatchEnd
 	Payload       isServerMessage_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -610,7 +1305,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_protocol_proto_msgTypes[10]
+	mi := &file_protocol_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -622,7 +1317,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[10]
+	mi := &file_protocol_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -635,7 +1330,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{10}
+	return file_protocol_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ServerMessage) GetPayload() isServerMessage_Payload {
@@ -681,12 +1376,48 @@ func (x *ServerMessage) GetCorrection() *PositionCorrection {
 	return nil
 }
 
+func (x *ServerMessage) GetSpawnGem() *SpawnGem {
+	if x != nil {
+		if x, ok := x.Payload.(*ServerMessage_SpawnGem); ok {
+			return x.SpawnGem
+		}
+	}
+	return nil
+}
+
+func (x *ServerMessage) GetCollectGem() *CollectGem {
+	if x != nil {
+		if x, ok := x.Payload.(*ServerMessage_CollectGem); ok {
+			return x.CollectGem
+		}
+	}
+	return nil
+}
+
+func (x *ServerMessage) GetLevelUpChoices() *LevelUpChoices {
+	if x != nil {
+		if x, ok := x.Payload.(*ServerMessage_LevelUpChoices); ok {
+			return x.LevelUpChoices
+		}
+	}
+	return nil
+}
+
+func (x *ServerMessage) GetMatchEnd() *MatchEnd {
+	if x != nil {
+		if x, ok := x.Payload.(*ServerMessage_MatchEnd); ok {
+			return x.MatchEnd
+		}
+	}
+	return nil
+}
+
 type isServerMessage_Payload interface {
 	isServerMessage_Payload()
 }
 
 type ServerMessage_Snapshot struct {
-	// 방 전체 위치 목록입니다.
+	// 방 전체 상태 목록입니다. (플레이어, 투사체, 자기장)
 	Snapshot *RoomSnapshot `protobuf:"bytes,1,opt,name=snapshot,proto3,oneof"`
 }
 
@@ -701,8 +1432,29 @@ type ServerMessage_Leave struct {
 }
 
 type ServerMessage_Correction struct {
-	// 위치 강제 보정 명령입니다. (구버전 호환용, 현재 서버는 보내지 않습니다)
+	// 위치 강제 보정 명령입니다. (구버전 호환용, 현재 서버는 보내지 않습니다. 번호 4번은 재사용하지 않습니다)
 	Correction *PositionCorrection `protobuf:"bytes,4,opt,name=correction,proto3,oneof"`
+}
+
+type ServerMessage_SpawnGem struct {
+	// ----- [12단계 추가] 파밍과 성장 이벤트 (번호 5번부터 이어서 추가했습니다) -----
+	// 경험치 보석이 맵에 생겼다는 알림입니다.
+	SpawnGem *SpawnGem `protobuf:"bytes,5,opt,name=spawn_gem,json=spawnGem,proto3,oneof"`
+}
+
+type ServerMessage_CollectGem struct {
+	// 경험치 보석을 누군가 주웠다는 알림입니다.
+	CollectGem *CollectGem `protobuf:"bytes,6,opt,name=collect_gem,json=collectGem,proto3,oneof"`
+}
+
+type ServerMessage_LevelUpChoices struct {
+	// 레벨업 카드 3장 선택지입니다. (해당 플레이어에게만 전송)
+	LevelUpChoices *LevelUpChoices `protobuf:"bytes,7,opt,name=level_up_choices,json=levelUpChoices,proto3,oneof"`
+}
+
+type ServerMessage_MatchEnd struct {
+	// 매치 종료와 승자 발표입니다.
+	MatchEnd *MatchEnd `protobuf:"bytes,8,opt,name=match_end,json=matchEnd,proto3,oneof"`
 }
 
 func (*ServerMessage_Snapshot) isServerMessage_Payload() {}
@@ -712,6 +1464,14 @@ func (*ServerMessage_Enter) isServerMessage_Payload() {}
 func (*ServerMessage_Leave) isServerMessage_Payload() {}
 
 func (*ServerMessage_Correction) isServerMessage_Payload() {}
+
+func (*ServerMessage_SpawnGem) isServerMessage_Payload() {}
+
+func (*ServerMessage_CollectGem) isServerMessage_Payload() {}
+
+func (*ServerMessage_LevelUpChoices) isServerMessage_Payload() {}
+
+func (*ServerMessage_MatchEnd) isServerMessage_Payload() {}
 
 var File_protocol_proto protoreflect.FileDescriptor
 
@@ -736,29 +1496,87 @@ const file_protocol_proto_rawDesc = "" +
 	"\ainput_x\x18\x01 \x01(\x02R\x06inputX\x12\x17\n" +
 	"\ainput_z\x18\x02 \x01(\x02R\x06inputZ\x12\x1f\n" +
 	"\vsequence_id\x18\x03 \x01(\rR\n" +
-	"sequenceId\"\x83\x01\n" +
+	"sequenceId\"\xa9\x02\n" +
 	"\vPlayerState\x12\x1b\n" +
 	"\tplayer_id\x18\x01 \x01(\x03R\bplayerId\x12)\n" +
 	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\x12,\n" +
-	"\x12last_processed_seq\x18\x03 \x01(\rR\x10lastProcessedSeq\"\\\n" +
-	"\fRoomSnapshot\x12+\n" +
-	"\aplayers\x18\x01 \x03(\v2\x11.game.PlayerStateR\aplayers\x12\x1f\n" +
-	"\vserver_tick\x18\x02 \x01(\rR\n" +
-	"serverTick\"U\n" +
+	"\x12last_processed_seq\x18\x03 \x01(\rR\x10lastProcessedSeq\x12\x0e\n" +
+	"\x02hp\x18\x04 \x01(\x02R\x02hp\x12\x15\n" +
+	"\x06max_hp\x18\x05 \x01(\x02R\x05maxHp\x12\x14\n" +
+	"\x05level\x18\x06 \x01(\x05R\x05level\x12\x10\n" +
+	"\x03exp\x18\a \x01(\x05R\x03exp\x12\x19\n" +
+	"\bnext_exp\x18\b \x01(\x05R\anextExp\x12\x17\n" +
+	"\ais_dead\x18\t \x01(\bR\x06isDead\x12!\n" +
+	"\factive_cards\x18\n" +
+	" \x03(\tR\vactiveCards\"U\n" +
 	"\vPlayerEnter\x12\x1b\n" +
 	"\tplayer_id\x18\x01 \x01(\x03R\bplayerId\x12)\n" +
 	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\"*\n" +
 	"\vPlayerLeave\x12\x1b\n" +
 	"\tplayer_id\x18\x01 \x01(\x03R\bplayerId\"?\n" +
 	"\x12PositionCorrection\x12)\n" +
-	"\bposition\x18\x01 \x01(\v2\r.game.Vector3R\bposition\"\xde\x01\n" +
+	"\bposition\x18\x01 \x01(\v2\r.game.Vector3R\bposition\"X\n" +
+	"\fPlayerAttack\x12\x13\n" +
+	"\x05dir_x\x18\x01 \x01(\x02R\x04dirX\x12\x13\n" +
+	"\x05dir_z\x18\x02 \x01(\x02R\x04dirZ\x12\x1e\n" +
+	"\vis_auto_aim\x18\x03 \x01(\bR\tisAutoAim\"+\n" +
+	"\n" +
+	"SelectCard\x12\x1d\n" +
+	"\n" +
+	"card_index\x18\x01 \x01(\x05R\tcardIndex\"\xa8\x01\n" +
+	"\rClientMessage\x12)\n" +
+	"\x05input\x18\x01 \x01(\v2\x11.game.PlayerInputH\x00R\x05input\x12,\n" +
+	"\x06attack\x18\x02 \x01(\v2\x12.game.PlayerAttackH\x00R\x06attack\x123\n" +
+	"\vselect_card\x18\x03 \x01(\v2\x10.game.SelectCardH\x00R\n" +
+	"selectCardB\t\n" +
+	"\apayload\"\x94\x01\n" +
+	"\x0fProjectileState\x12#\n" +
+	"\rprojectile_id\x18\x01 \x01(\x03R\fprojectileId\x12\x19\n" +
+	"\bowner_id\x18\x02 \x01(\x03R\aownerId\x12)\n" +
+	"\bposition\x18\x03 \x01(\v2\r.game.Vector3R\bposition\x12\x16\n" +
+	"\x06radius\x18\x04 \x01(\x02R\x06radius\"\xe9\x01\n" +
+	"\fRoomSnapshot\x12+\n" +
+	"\aplayers\x18\x01 \x03(\v2\x11.game.PlayerStateR\aplayers\x12\x1f\n" +
+	"\vserver_tick\x18\x02 \x01(\rR\n" +
+	"serverTick\x127\n" +
+	"\vprojectiles\x18\x03 \x03(\v2\x15.game.ProjectileStateR\vprojectiles\x12\x1d\n" +
+	"\n" +
+	"safe_bound\x18\x04 \x01(\x02R\tsafeBound\x12\x1d\n" +
+	"\n" +
+	"match_time\x18\x05 \x01(\x02R\tmatchTime\x12\x14\n" +
+	"\x05phase\x18\x06 \x01(\x05R\x05phase\"k\n" +
+	"\bSpawnGem\x12\x15\n" +
+	"\x06gem_id\x18\x01 \x01(\x03R\x05gemId\x12)\n" +
+	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\x12\x1d\n" +
+	"\n" +
+	"exp_amount\x18\x03 \x01(\x05R\texpAmount\"F\n" +
+	"\n" +
+	"CollectGem\x12\x15\n" +
+	"\x06gem_id\x18\x01 \x01(\x03R\x05gemId\x12!\n" +
+	"\fcollector_id\x18\x02 \x01(\x03R\vcollectorId\"U\n" +
+	"\x0eLevelUpChoices\x12(\n" +
+	"\x10target_player_id\x18\x01 \x01(\x03R\x0etargetPlayerId\x12\x19\n" +
+	"\bcard_ids\x18\x02 \x03(\tR\acardIds\"u\n" +
+	"\tRankEntry\x12\x12\n" +
+	"\x04rank\x18\x01 \x01(\x05R\x04rank\x12\x1b\n" +
+	"\tplayer_id\x18\x02 \x01(\x03R\bplayerId\x12!\n" +
+	"\fsurvive_time\x18\x03 \x01(\x02R\vsurviveTime\x12\x14\n" +
+	"\x05kills\x18\x04 \x01(\x05R\x05kills\"T\n" +
+	"\bMatchEnd\x12\x1b\n" +
+	"\twinner_id\x18\x01 \x01(\x03R\bwinnerId\x12+\n" +
+	"\brankings\x18\x02 \x03(\v2\x0f.game.RankEntryR\brankings\"\xb3\x03\n" +
 	"\rServerMessage\x120\n" +
 	"\bsnapshot\x18\x01 \x01(\v2\x12.game.RoomSnapshotH\x00R\bsnapshot\x12)\n" +
 	"\x05enter\x18\x02 \x01(\v2\x11.game.PlayerEnterH\x00R\x05enter\x12)\n" +
 	"\x05leave\x18\x03 \x01(\v2\x11.game.PlayerLeaveH\x00R\x05leave\x12:\n" +
 	"\n" +
 	"correction\x18\x04 \x01(\v2\x18.game.PositionCorrectionH\x00R\n" +
-	"correctionB\t\n" +
+	"correction\x12-\n" +
+	"\tspawn_gem\x18\x05 \x01(\v2\x0e.game.SpawnGemH\x00R\bspawnGem\x123\n" +
+	"\vcollect_gem\x18\x06 \x01(\v2\x10.game.CollectGemH\x00R\n" +
+	"collectGem\x12@\n" +
+	"\x10level_up_choices\x18\a \x01(\v2\x14.game.LevelUpChoicesH\x00R\x0elevelUpChoices\x12-\n" +
+	"\tmatch_end\x18\b \x01(\v2\x0e.game.MatchEndH\x00R\bmatchEndB\t\n" +
 	"\apayloadB\x18Z\a./;main\xaa\x02\fGameProtocolb\x06proto3"
 
 var (
@@ -773,7 +1591,7 @@ func file_protocol_proto_rawDescGZIP() []byte {
 	return file_protocol_proto_rawDescData
 }
 
-var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_protocol_proto_goTypes = []any{
 	(*LoginRequest)(nil),       // 0: game.LoginRequest
 	(*LoginResponse)(nil),      // 1: game.LoginResponse
@@ -781,27 +1599,47 @@ var file_protocol_proto_goTypes = []any{
 	(*MoveSync)(nil),           // 3: game.MoveSync
 	(*PlayerInput)(nil),        // 4: game.PlayerInput
 	(*PlayerState)(nil),        // 5: game.PlayerState
-	(*RoomSnapshot)(nil),       // 6: game.RoomSnapshot
-	(*PlayerEnter)(nil),        // 7: game.PlayerEnter
-	(*PlayerLeave)(nil),        // 8: game.PlayerLeave
-	(*PositionCorrection)(nil), // 9: game.PositionCorrection
-	(*ServerMessage)(nil),      // 10: game.ServerMessage
+	(*PlayerEnter)(nil),        // 6: game.PlayerEnter
+	(*PlayerLeave)(nil),        // 7: game.PlayerLeave
+	(*PositionCorrection)(nil), // 8: game.PositionCorrection
+	(*PlayerAttack)(nil),       // 9: game.PlayerAttack
+	(*SelectCard)(nil),         // 10: game.SelectCard
+	(*ClientMessage)(nil),      // 11: game.ClientMessage
+	(*ProjectileState)(nil),    // 12: game.ProjectileState
+	(*RoomSnapshot)(nil),       // 13: game.RoomSnapshot
+	(*SpawnGem)(nil),           // 14: game.SpawnGem
+	(*CollectGem)(nil),         // 15: game.CollectGem
+	(*LevelUpChoices)(nil),     // 16: game.LevelUpChoices
+	(*RankEntry)(nil),          // 17: game.RankEntry
+	(*MatchEnd)(nil),           // 18: game.MatchEnd
+	(*ServerMessage)(nil),      // 19: game.ServerMessage
 }
 var file_protocol_proto_depIdxs = []int32{
-	2, // 0: game.MoveSync.position:type_name -> game.Vector3
-	2, // 1: game.PlayerState.position:type_name -> game.Vector3
-	5, // 2: game.RoomSnapshot.players:type_name -> game.PlayerState
-	2, // 3: game.PlayerEnter.position:type_name -> game.Vector3
-	2, // 4: game.PositionCorrection.position:type_name -> game.Vector3
-	6, // 5: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
-	7, // 6: game.ServerMessage.enter:type_name -> game.PlayerEnter
-	8, // 7: game.ServerMessage.leave:type_name -> game.PlayerLeave
-	9, // 8: game.ServerMessage.correction:type_name -> game.PositionCorrection
-	9, // [9:9] is the sub-list for method output_type
-	9, // [9:9] is the sub-list for method input_type
-	9, // [9:9] is the sub-list for extension type_name
-	9, // [9:9] is the sub-list for extension extendee
-	0, // [0:9] is the sub-list for field type_name
+	2,  // 0: game.MoveSync.position:type_name -> game.Vector3
+	2,  // 1: game.PlayerState.position:type_name -> game.Vector3
+	2,  // 2: game.PlayerEnter.position:type_name -> game.Vector3
+	2,  // 3: game.PositionCorrection.position:type_name -> game.Vector3
+	4,  // 4: game.ClientMessage.input:type_name -> game.PlayerInput
+	9,  // 5: game.ClientMessage.attack:type_name -> game.PlayerAttack
+	10, // 6: game.ClientMessage.select_card:type_name -> game.SelectCard
+	2,  // 7: game.ProjectileState.position:type_name -> game.Vector3
+	5,  // 8: game.RoomSnapshot.players:type_name -> game.PlayerState
+	12, // 9: game.RoomSnapshot.projectiles:type_name -> game.ProjectileState
+	2,  // 10: game.SpawnGem.position:type_name -> game.Vector3
+	17, // 11: game.MatchEnd.rankings:type_name -> game.RankEntry
+	13, // 12: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
+	6,  // 13: game.ServerMessage.enter:type_name -> game.PlayerEnter
+	7,  // 14: game.ServerMessage.leave:type_name -> game.PlayerLeave
+	8,  // 15: game.ServerMessage.correction:type_name -> game.PositionCorrection
+	14, // 16: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
+	15, // 17: game.ServerMessage.collect_gem:type_name -> game.CollectGem
+	16, // 18: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
+	18, // 19: game.ServerMessage.match_end:type_name -> game.MatchEnd
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_protocol_proto_init() }
@@ -809,11 +1647,20 @@ func file_protocol_proto_init() {
 	if File_protocol_proto != nil {
 		return
 	}
-	file_protocol_proto_msgTypes[10].OneofWrappers = []any{
+	file_protocol_proto_msgTypes[11].OneofWrappers = []any{
+		(*ClientMessage_Input)(nil),
+		(*ClientMessage_Attack)(nil),
+		(*ClientMessage_SelectCard)(nil),
+	}
+	file_protocol_proto_msgTypes[19].OneofWrappers = []any{
 		(*ServerMessage_Snapshot)(nil),
 		(*ServerMessage_Enter)(nil),
 		(*ServerMessage_Leave)(nil),
 		(*ServerMessage_Correction)(nil),
+		(*ServerMessage_SpawnGem)(nil),
+		(*ServerMessage_CollectGem)(nil),
+		(*ServerMessage_LevelUpChoices)(nil),
+		(*ServerMessage_MatchEnd)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -821,7 +1668,7 @@ func file_protocol_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_proto_rawDesc), len(file_protocol_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
