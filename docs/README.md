@@ -1,6 +1,6 @@
 # Server_Game 기술 문서
 
-이 문서는 `typhoon36/Server_Game` 저장소의 현재 `main` 브랜치 소스를 읽고 정리한 기술 문서입니다.
+이 문서는 `typhoon36/Server_Game` 의 기술 문서입니다.
 
 - 저장소: https://github.com/typhoon36/Server_Game
 - 기준 브랜치: `main`
