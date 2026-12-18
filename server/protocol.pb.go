@@ -350,7 +350,12 @@ type PlayerState struct {
 	// 사망(관전) 상태인지 나타냅니다. true 면 죽어서 관전 중입니다.
 	IsDead bool `protobuf:"varint,9,opt,name=is_dead,json=isDead,proto3" json:"is_dead,omitempty"`
 	// 지금까지 고른 스킬 카드들의 ID 목록입니다. (예: "C01", "C07")
-	ActiveCards   []string `protobuf:"bytes,10,rep,name=active_cards,json=activeCards,proto3" json:"active_cards,omitempty"`
+	ActiveCards []string `protobuf:"bytes,10,rep,name=active_cards,json=activeCards,proto3" json:"active_cards,omitempty"`
+	// ----- [14.5단계 추가] 카드 레벨과 이동 속도 배율 (번호 11번부터 이어서 추가했습니다) -----
+	// C01~C10 카드의 현재 레벨입니다. 항상 10칸이며 0 = 없음, 1~3 = 레벨입니다. (인덱스 0 = C01, 인덱스 8 = C09)
+	CardLevels []int32 `protobuf:"varint,11,rep,packed,name=card_levels,json=cardLevels,proto3" json:"card_levels,omitempty"`
+	// 현재 이동 속도 배율입니다. 1.0 = 기본이고 C03 와 C06 버프가 더해집니다. (클라이언트는 한 틱 이동량 = 방향 × 0.25 × 이 값 으로 예측합니다)
+	MoveSpeedMult float32 `protobuf:"fixed32,12,opt,name=move_speed_mult,json=moveSpeedMult,proto3" json:"move_speed_mult,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -453,6 +458,20 @@ func (x *PlayerState) GetActiveCards() []string {
 		return x.ActiveCards
 	}
 	return nil
+}
+
+func (x *PlayerState) GetCardLevels() []int32 {
+	if x != nil {
+		return x.CardLevels
+	}
+	return nil
+}
+
+func (x *PlayerState) GetMoveSpeedMult() float32 {
+	if x != nil {
+		return x.MoveSpeedMult
+	}
+	return 0
 }
 
 // [플레이어 입장] 서버 -> 유니티: "새 사람이 방에 들어왔어요" (캐릭터 생성용)
@@ -666,7 +685,7 @@ func (x *PlayerAttack) GetIsAutoAim() bool {
 	return false
 }
 
-// [레벨업 카드 선택] 유니티 -> 서버: "제시된 3장 중 이 카드를 고를게요"
+// [레벨업 카드 선택] 유니티 -> 서버: "제시된 카드 중 이 카드를 고를게요"
 type SelectCard struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 선택한 카드의 순번입니다. 0, 1, 2 중 하나입니다. (서버가 제시한 LevelUpChoices 의 card_ids 순서와 같습니다)
@@ -889,6 +908,179 @@ func (x *ProjectileState) GetRadius() float32 {
 	return 0
 }
 
+// [14.5단계 추가] [몬스터 상태] 에너지 캡슐, 경비 드론, 아레나 워든 한 마리의 정보입니다. (스냅샷 안에 여러 개 들어갑니다)
+type MobState struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 몬스터 고유 번호입니다. (플레이어 번호와 겹치지 않는 큰 수입니다)
+	MobId int64 `protobuf:"varint,1,opt,name=mob_id,json=mobId,proto3" json:"mob_id,omitempty"`
+	// 몬스터 종류입니다. 1 = 에너지 캡슐, 2 = 경비 드론, 3 = 아레나 워든(보스)입니다.
+	Kind int32 `protobuf:"varint,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// 몬스터의 현재 위치입니다. (서버가 직접 계산한 값입니다)
+	Position *Vector3 `protobuf:"bytes,3,opt,name=position,proto3" json:"position,omitempty"`
+	// 현재 체력입니다.
+	Hp float32 `protobuf:"fixed32,4,opt,name=hp,proto3" json:"hp,omitempty"`
+	// 최대 체력입니다. (체력 바를 그릴 때 hp ÷ max_hp)
+	MaxHp float32 `protobuf:"fixed32,5,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	// 몸 반지름(m)입니다. (화면에 그릴 크기이자 충돌 판정 크기입니다)
+	Radius float32 `protobuf:"fixed32,6,opt,name=radius,proto3" json:"radius,omitempty"`
+	// 살아 있는지 나타냅니다. false 면 파괴되어 리스폰을 기다리는 중이라 화면에서 숨깁니다.
+	IsAlive bool `protobuf:"varint,7,opt,name=is_alive,json=isAlive,proto3" json:"is_alive,omitempty"`
+	// 드론이면 "자폭 경고 중", 보스면 "광폭화 중"인지 나타냅니다. (경고 이펙트 표시용)
+	IsFusing      bool `protobuf:"varint,8,opt,name=is_fusing,json=isFusing,proto3" json:"is_fusing,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MobState) Reset() {
+	*x = MobState{}
+	mi := &file_protocol_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MobState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MobState) ProtoMessage() {}
+
+func (x *MobState) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MobState.ProtoReflect.Descriptor instead.
+func (*MobState) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *MobState) GetMobId() int64 {
+	if x != nil {
+		return x.MobId
+	}
+	return 0
+}
+
+func (x *MobState) GetKind() int32 {
+	if x != nil {
+		return x.Kind
+	}
+	return 0
+}
+
+func (x *MobState) GetPosition() *Vector3 {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+func (x *MobState) GetHp() float32 {
+	if x != nil {
+		return x.Hp
+	}
+	return 0
+}
+
+func (x *MobState) GetMaxHp() float32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *MobState) GetRadius() float32 {
+	if x != nil {
+		return x.Radius
+	}
+	return 0
+}
+
+func (x *MobState) GetIsAlive() bool {
+	if x != nil {
+		return x.IsAlive
+	}
+	return false
+}
+
+func (x *MobState) GetIsFusing() bool {
+	if x != nil {
+		return x.IsFusing
+	}
+	return false
+}
+
+// [14.5단계 추가] [유성 장판] 예약된 유성 낙하(C10) 폭발 지점 하나의 정보입니다. (폭발 전까지만 목록에 있습니다)
+type MeteorZone struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 폭발할 위치입니다.
+	Position *Vector3 `protobuf:"bytes,1,opt,name=position,proto3" json:"position,omitempty"`
+	// 폭발 반지름(m)입니다. (원형 장판을 그리는 크기입니다)
+	Radius float32 `protobuf:"fixed32,2,opt,name=radius,proto3" json:"radius,omitempty"`
+	// 폭발하는 서버 틱 번호입니다. RoomSnapshot.server_tick 과 같은 기준이므로 (explode_tick - server_tick) × 0.05초가 남은 시간입니다.
+	ExplodeTick   uint32 `protobuf:"varint,3,opt,name=explode_tick,json=explodeTick,proto3" json:"explode_tick,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeteorZone) Reset() {
+	*x = MeteorZone{}
+	mi := &file_protocol_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeteorZone) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeteorZone) ProtoMessage() {}
+
+func (x *MeteorZone) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeteorZone.ProtoReflect.Descriptor instead.
+func (*MeteorZone) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *MeteorZone) GetPosition() *Vector3 {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+func (x *MeteorZone) GetRadius() float32 {
+	if x != nil {
+		return x.Radius
+	}
+	return 0
+}
+
+func (x *MeteorZone) GetExplodeTick() uint32 {
+	if x != nil {
+		return x.ExplodeTick
+	}
+	return 0
+}
+
 // [방 스냅샷] 서버 -> 유니티: 방 안 "모든 사람"의 최신 상태 목록을 한 번에 묶은 패킷입니다. (20Hz)
 type RoomSnapshot struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -899,19 +1091,24 @@ type RoomSnapshot struct {
 	// ----- [12단계 추가] 전투와 자기장 정보 (번호 3번부터 이어서 추가했습니다) -----
 	// 지금 날아가고 있는 모든 투사체 목록입니다.
 	Projectiles []*ProjectileState `protobuf:"bytes,3,rep,name=projectiles,proto3" json:"projectiles,omitempty"`
-	// 사각형 자기장의 현재 안전 구역 "반변 길이"(m)입니다. 중심(0,0)에서 한쪽 끝까지 거리이며, 예: 30.0 이면 60m×60m 전체 맵, 줄어들면 안전 구역이 작아집니다.
+	// 사각형 자기장의 현재 안전 구역 "반변 길이"(m)입니다. 중심(0,0)에서 한쪽 끝까지 거리입니다.
 	SafeBound float32 `protobuf:"fixed32,4,opt,name=safe_bound,json=safeBound,proto3" json:"safe_bound,omitempty"`
 	// 매치가 시작된 뒤 흐른 시간(초)입니다. (남은 시간 표시, 페이즈 진행 확인용)
 	MatchTime float32 `protobuf:"fixed32,5,opt,name=match_time,json=matchTime,proto3" json:"match_time,omitempty"`
-	// 현재 페이즈 번호입니다. (예: 0 = 대기, 1 = 초반, 2 = 중반, 3 = 자기장 축소 ... 구체적 의미는 기획서 기준으로 서버/클라이언트가 약속합니다)
-	Phase         int32 `protobuf:"varint,6,opt,name=phase,proto3" json:"phase,omitempty"`
+	// 현재 페이즈 번호입니다. 0 = 대기, 1 = 파밍기, 2 = 압박기, 3 = 서든데스입니다.
+	Phase int32 `protobuf:"varint,6,opt,name=phase,proto3" json:"phase,omitempty"`
+	// ----- [14.5단계 추가] 몬스터와 유성 장판 (번호 7번부터 이어서 추가했습니다) -----
+	// 맵에 있는 모든 몬스터(죽어서 리스폰 대기 중인 것 포함) 목록입니다.
+	Mobs []*MobState `protobuf:"bytes,7,rep,name=mobs,proto3" json:"mobs,omitempty"`
+	// 아직 터지지 않은 유성 장판 목록입니다.
+	Meteors       []*MeteorZone `protobuf:"bytes,8,rep,name=meteors,proto3" json:"meteors,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RoomSnapshot) Reset() {
 	*x = RoomSnapshot{}
-	mi := &file_protocol_proto_msgTypes[13]
+	mi := &file_protocol_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -923,7 +1120,7 @@ func (x *RoomSnapshot) String() string {
 func (*RoomSnapshot) ProtoMessage() {}
 
 func (x *RoomSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[13]
+	mi := &file_protocol_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -936,7 +1133,7 @@ func (x *RoomSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoomSnapshot.ProtoReflect.Descriptor instead.
 func (*RoomSnapshot) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{13}
+	return file_protocol_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RoomSnapshot) GetPlayers() []*PlayerState {
@@ -981,6 +1178,20 @@ func (x *RoomSnapshot) GetPhase() int32 {
 	return 0
 }
 
+func (x *RoomSnapshot) GetMobs() []*MobState {
+	if x != nil {
+		return x.Mobs
+	}
+	return nil
+}
+
+func (x *RoomSnapshot) GetMeteors() []*MeteorZone {
+	if x != nil {
+		return x.Meteors
+	}
+	return nil
+}
+
 // [경험치 보석 생성] 서버 -> 유니티: "맵에 경험치 보석이 생겼어요" (화면에 보석을 그리는 용도)
 type SpawnGem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -996,7 +1207,7 @@ type SpawnGem struct {
 
 func (x *SpawnGem) Reset() {
 	*x = SpawnGem{}
-	mi := &file_protocol_proto_msgTypes[14]
+	mi := &file_protocol_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1008,7 +1219,7 @@ func (x *SpawnGem) String() string {
 func (*SpawnGem) ProtoMessage() {}
 
 func (x *SpawnGem) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[14]
+	mi := &file_protocol_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1021,7 +1232,7 @@ func (x *SpawnGem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpawnGem.ProtoReflect.Descriptor instead.
 func (*SpawnGem) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{14}
+	return file_protocol_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SpawnGem) GetGemId() int64 {
@@ -1058,7 +1269,7 @@ type CollectGem struct {
 
 func (x *CollectGem) Reset() {
 	*x = CollectGem{}
-	mi := &file_protocol_proto_msgTypes[15]
+	mi := &file_protocol_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1070,7 +1281,7 @@ func (x *CollectGem) String() string {
 func (*CollectGem) ProtoMessage() {}
 
 func (x *CollectGem) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[15]
+	mi := &file_protocol_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1083,7 +1294,7 @@ func (x *CollectGem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectGem.ProtoReflect.Descriptor instead.
 func (*CollectGem) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{15}
+	return file_protocol_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CollectGem) GetGemId() int64 {
@@ -1100,13 +1311,13 @@ func (x *CollectGem) GetCollectorId() int64 {
 	return 0
 }
 
-// [레벨업 카드 선택지] 서버 -> 유니티(해당 플레이어 한 명에게만): "레벨업! 이 3장 중에서 고르세요"
+// [레벨업 카드 선택지] 서버 -> 유니티(해당 플레이어 한 명에게만): "레벨업! 이 카드들 중에서 고르세요"
 // 주의: 본인에게만 보내는 것은 서버 코드가 보장합니다. (.proto 는 받는 사람을 정하지 못합니다)
 type LevelUpChoices struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 이 카드 선택지를 받는 플레이어 번호입니다. (본인 확인용)
 	TargetPlayerId int64 `protobuf:"varint,1,opt,name=target_player_id,json=targetPlayerId,proto3" json:"target_player_id,omitempty"`
-	// 서버가 무작위로 뽑은 카드 ID 3개입니다. (예: "C01", "C07", "C12") 순서가 곧 SelectCard 의 card_index(0, 1, 2)입니다.
+	// 서버가 무작위로 뽑은 카드 ID 목록입니다. (예: "C01", "C07", "C10") 순서가 곧 SelectCard 의 card_index(0, 1, 2)입니다.
 	CardIds       []string `protobuf:"bytes,2,rep,name=card_ids,json=cardIds,proto3" json:"card_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1114,7 +1325,7 @@ type LevelUpChoices struct {
 
 func (x *LevelUpChoices) Reset() {
 	*x = LevelUpChoices{}
-	mi := &file_protocol_proto_msgTypes[16]
+	mi := &file_protocol_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1126,7 +1337,7 @@ func (x *LevelUpChoices) String() string {
 func (*LevelUpChoices) ProtoMessage() {}
 
 func (x *LevelUpChoices) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[16]
+	mi := &file_protocol_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1139,7 +1350,7 @@ func (x *LevelUpChoices) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LevelUpChoices.ProtoReflect.Descriptor instead.
 func (*LevelUpChoices) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{16}
+	return file_protocol_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *LevelUpChoices) GetTargetPlayerId() int64 {
@@ -1173,7 +1384,7 @@ type RankEntry struct {
 
 func (x *RankEntry) Reset() {
 	*x = RankEntry{}
-	mi := &file_protocol_proto_msgTypes[17]
+	mi := &file_protocol_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1185,7 +1396,7 @@ func (x *RankEntry) String() string {
 func (*RankEntry) ProtoMessage() {}
 
 func (x *RankEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[17]
+	mi := &file_protocol_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1198,7 +1409,7 @@ func (x *RankEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RankEntry.ProtoReflect.Descriptor instead.
 func (*RankEntry) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{17}
+	return file_protocol_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RankEntry) GetRank() int32 {
@@ -1242,7 +1453,7 @@ type MatchEnd struct {
 
 func (x *MatchEnd) Reset() {
 	*x = MatchEnd{}
-	mi := &file_protocol_proto_msgTypes[18]
+	mi := &file_protocol_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1254,7 +1465,7 @@ func (x *MatchEnd) String() string {
 func (*MatchEnd) ProtoMessage() {}
 
 func (x *MatchEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[18]
+	mi := &file_protocol_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1267,7 +1478,7 @@ func (x *MatchEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MatchEnd.ProtoReflect.Descriptor instead.
 func (*MatchEnd) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{18}
+	return file_protocol_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *MatchEnd) GetWinnerId() int64 {
@@ -1305,7 +1516,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_protocol_proto_msgTypes[19]
+	mi := &file_protocol_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1317,7 +1528,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[19]
+	mi := &file_protocol_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1330,7 +1541,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{19}
+	return file_protocol_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ServerMessage) GetPayload() isServerMessage_Payload {
@@ -1417,7 +1628,7 @@ type isServerMessage_Payload interface {
 }
 
 type ServerMessage_Snapshot struct {
-	// 방 전체 상태 목록입니다. (플레이어, 투사체, 자기장)
+	// 방 전체 상태 목록입니다. (플레이어, 투사체, 자기장, 몬스터, 유성)
 	Snapshot *RoomSnapshot `protobuf:"bytes,1,opt,name=snapshot,proto3,oneof"`
 }
 
@@ -1448,7 +1659,7 @@ type ServerMessage_CollectGem struct {
 }
 
 type ServerMessage_LevelUpChoices struct {
-	// 레벨업 카드 3장 선택지입니다. (해당 플레이어에게만 전송)
+	// 레벨업 카드 선택지입니다. (해당 플레이어에게만 전송)
 	LevelUpChoices *LevelUpChoices `protobuf:"bytes,7,opt,name=level_up_choices,json=levelUpChoices,proto3,oneof"`
 }
 
@@ -1496,7 +1707,7 @@ const file_protocol_proto_rawDesc = "" +
 	"\ainput_x\x18\x01 \x01(\x02R\x06inputX\x12\x17\n" +
 	"\ainput_z\x18\x02 \x01(\x02R\x06inputZ\x12\x1f\n" +
 	"\vsequence_id\x18\x03 \x01(\rR\n" +
-	"sequenceId\"\xa9\x02\n" +
+	"sequenceId\"\xf2\x02\n" +
 	"\vPlayerState\x12\x1b\n" +
 	"\tplayer_id\x18\x01 \x01(\x03R\bplayerId\x12)\n" +
 	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\x12,\n" +
@@ -1508,7 +1719,10 @@ const file_protocol_proto_rawDesc = "" +
 	"\bnext_exp\x18\b \x01(\x05R\anextExp\x12\x17\n" +
 	"\ais_dead\x18\t \x01(\bR\x06isDead\x12!\n" +
 	"\factive_cards\x18\n" +
-	" \x03(\tR\vactiveCards\"U\n" +
+	" \x03(\tR\vactiveCards\x12\x1f\n" +
+	"\vcard_levels\x18\v \x03(\x05R\n" +
+	"cardLevels\x12&\n" +
+	"\x0fmove_speed_mult\x18\f \x01(\x02R\rmoveSpeedMult\"U\n" +
 	"\vPlayerEnter\x12\x1b\n" +
 	"\tplayer_id\x18\x01 \x01(\x03R\bplayerId\x12)\n" +
 	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\"*\n" +
@@ -1534,7 +1748,21 @@ const file_protocol_proto_rawDesc = "" +
 	"\rprojectile_id\x18\x01 \x01(\x03R\fprojectileId\x12\x19\n" +
 	"\bowner_id\x18\x02 \x01(\x03R\aownerId\x12)\n" +
 	"\bposition\x18\x03 \x01(\v2\r.game.Vector3R\bposition\x12\x16\n" +
-	"\x06radius\x18\x04 \x01(\x02R\x06radius\"\xe9\x01\n" +
+	"\x06radius\x18\x04 \x01(\x02R\x06radius\"\xd7\x01\n" +
+	"\bMobState\x12\x15\n" +
+	"\x06mob_id\x18\x01 \x01(\x03R\x05mobId\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\x05R\x04kind\x12)\n" +
+	"\bposition\x18\x03 \x01(\v2\r.game.Vector3R\bposition\x12\x0e\n" +
+	"\x02hp\x18\x04 \x01(\x02R\x02hp\x12\x15\n" +
+	"\x06max_hp\x18\x05 \x01(\x02R\x05maxHp\x12\x16\n" +
+	"\x06radius\x18\x06 \x01(\x02R\x06radius\x12\x19\n" +
+	"\bis_alive\x18\a \x01(\bR\aisAlive\x12\x1b\n" +
+	"\tis_fusing\x18\b \x01(\bR\bisFusing\"r\n" +
+	"\n" +
+	"MeteorZone\x12)\n" +
+	"\bposition\x18\x01 \x01(\v2\r.game.Vector3R\bposition\x12\x16\n" +
+	"\x06radius\x18\x02 \x01(\x02R\x06radius\x12!\n" +
+	"\fexplode_tick\x18\x03 \x01(\rR\vexplodeTick\"\xb9\x02\n" +
 	"\fRoomSnapshot\x12+\n" +
 	"\aplayers\x18\x01 \x03(\v2\x11.game.PlayerStateR\aplayers\x12\x1f\n" +
 	"\vserver_tick\x18\x02 \x01(\rR\n" +
@@ -1544,7 +1772,9 @@ const file_protocol_proto_rawDesc = "" +
 	"safe_bound\x18\x04 \x01(\x02R\tsafeBound\x12\x1d\n" +
 	"\n" +
 	"match_time\x18\x05 \x01(\x02R\tmatchTime\x12\x14\n" +
-	"\x05phase\x18\x06 \x01(\x05R\x05phase\"k\n" +
+	"\x05phase\x18\x06 \x01(\x05R\x05phase\x12\"\n" +
+	"\x04mobs\x18\a \x03(\v2\x0e.game.MobStateR\x04mobs\x12*\n" +
+	"\ameteors\x18\b \x03(\v2\x10.game.MeteorZoneR\ameteors\"k\n" +
 	"\bSpawnGem\x12\x15\n" +
 	"\x06gem_id\x18\x01 \x01(\x03R\x05gemId\x12)\n" +
 	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\x12\x1d\n" +
@@ -1577,7 +1807,7 @@ const file_protocol_proto_rawDesc = "" +
 	"collectGem\x12@\n" +
 	"\x10level_up_choices\x18\a \x01(\v2\x14.game.LevelUpChoicesH\x00R\x0elevelUpChoices\x12-\n" +
 	"\tmatch_end\x18\b \x01(\v2\x0e.game.MatchEndH\x00R\bmatchEndB\t\n" +
-	"\apayloadB\x18Z\a./;main\xaa\x02\fGameProtocolb\x06proto3"
+	"\apayloadB'Z\x16gameserver/server;main\xaa\x02\fGameProtocolb\x06proto3"
 
 var (
 	file_protocol_proto_rawDescOnce sync.Once
@@ -1591,7 +1821,7 @@ func file_protocol_proto_rawDescGZIP() []byte {
 	return file_protocol_proto_rawDescData
 }
 
-var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_protocol_proto_goTypes = []any{
 	(*LoginRequest)(nil),       // 0: game.LoginRequest
 	(*LoginResponse)(nil),      // 1: game.LoginResponse
@@ -1606,13 +1836,15 @@ var file_protocol_proto_goTypes = []any{
 	(*SelectCard)(nil),         // 10: game.SelectCard
 	(*ClientMessage)(nil),      // 11: game.ClientMessage
 	(*ProjectileState)(nil),    // 12: game.ProjectileState
-	(*RoomSnapshot)(nil),       // 13: game.RoomSnapshot
-	(*SpawnGem)(nil),           // 14: game.SpawnGem
-	(*CollectGem)(nil),         // 15: game.CollectGem
-	(*LevelUpChoices)(nil),     // 16: game.LevelUpChoices
-	(*RankEntry)(nil),          // 17: game.RankEntry
-	(*MatchEnd)(nil),           // 18: game.MatchEnd
-	(*ServerMessage)(nil),      // 19: game.ServerMessage
+	(*MobState)(nil),           // 13: game.MobState
+	(*MeteorZone)(nil),         // 14: game.MeteorZone
+	(*RoomSnapshot)(nil),       // 15: game.RoomSnapshot
+	(*SpawnGem)(nil),           // 16: game.SpawnGem
+	(*CollectGem)(nil),         // 17: game.CollectGem
+	(*LevelUpChoices)(nil),     // 18: game.LevelUpChoices
+	(*RankEntry)(nil),          // 19: game.RankEntry
+	(*MatchEnd)(nil),           // 20: game.MatchEnd
+	(*ServerMessage)(nil),      // 21: game.ServerMessage
 }
 var file_protocol_proto_depIdxs = []int32{
 	2,  // 0: game.MoveSync.position:type_name -> game.Vector3
@@ -1623,23 +1855,27 @@ var file_protocol_proto_depIdxs = []int32{
 	9,  // 5: game.ClientMessage.attack:type_name -> game.PlayerAttack
 	10, // 6: game.ClientMessage.select_card:type_name -> game.SelectCard
 	2,  // 7: game.ProjectileState.position:type_name -> game.Vector3
-	5,  // 8: game.RoomSnapshot.players:type_name -> game.PlayerState
-	12, // 9: game.RoomSnapshot.projectiles:type_name -> game.ProjectileState
-	2,  // 10: game.SpawnGem.position:type_name -> game.Vector3
-	17, // 11: game.MatchEnd.rankings:type_name -> game.RankEntry
-	13, // 12: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
-	6,  // 13: game.ServerMessage.enter:type_name -> game.PlayerEnter
-	7,  // 14: game.ServerMessage.leave:type_name -> game.PlayerLeave
-	8,  // 15: game.ServerMessage.correction:type_name -> game.PositionCorrection
-	14, // 16: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
-	15, // 17: game.ServerMessage.collect_gem:type_name -> game.CollectGem
-	16, // 18: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
-	18, // 19: game.ServerMessage.match_end:type_name -> game.MatchEnd
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	2,  // 8: game.MobState.position:type_name -> game.Vector3
+	2,  // 9: game.MeteorZone.position:type_name -> game.Vector3
+	5,  // 10: game.RoomSnapshot.players:type_name -> game.PlayerState
+	12, // 11: game.RoomSnapshot.projectiles:type_name -> game.ProjectileState
+	13, // 12: game.RoomSnapshot.mobs:type_name -> game.MobState
+	14, // 13: game.RoomSnapshot.meteors:type_name -> game.MeteorZone
+	2,  // 14: game.SpawnGem.position:type_name -> game.Vector3
+	19, // 15: game.MatchEnd.rankings:type_name -> game.RankEntry
+	15, // 16: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
+	6,  // 17: game.ServerMessage.enter:type_name -> game.PlayerEnter
+	7,  // 18: game.ServerMessage.leave:type_name -> game.PlayerLeave
+	8,  // 19: game.ServerMessage.correction:type_name -> game.PositionCorrection
+	16, // 20: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
+	17, // 21: game.ServerMessage.collect_gem:type_name -> game.CollectGem
+	18, // 22: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
+	20, // 23: game.ServerMessage.match_end:type_name -> game.MatchEnd
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_protocol_proto_init() }
@@ -1652,7 +1888,7 @@ func file_protocol_proto_init() {
 		(*ClientMessage_Attack)(nil),
 		(*ClientMessage_SelectCard)(nil),
 	}
-	file_protocol_proto_msgTypes[19].OneofWrappers = []any{
+	file_protocol_proto_msgTypes[21].OneofWrappers = []any{
 		(*ServerMessage_Snapshot)(nil),
 		(*ServerMessage_Enter)(nil),
 		(*ServerMessage_Leave)(nil),
@@ -1668,7 +1904,7 @@ func file_protocol_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_proto_rawDesc), len(file_protocol_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
