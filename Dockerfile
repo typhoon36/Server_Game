@@ -23,7 +23,7 @@ COPY . .
 #  CGO_ENABLED=0 : C 라이브러리 없이 "정적 실행 파일"로 만듭니다. (아주 작은 실행용 방에서도 돌아가게 하는 핵심 설정)
 #  -trimpath     : 내 PC의 폴더 경로 정보를 실행 파일에서 지웁니다.
 #  -ldflags      : -s -w 는 디버그 정보를 빼서 파일 크기를 줄입니다.
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/gameserver .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/gameserver ./server
 
 # ---------- [2단계] 실행용 작은 방 ----------
 # 셸도 패키지 관리자도 거의 없는 최소 이미지입니다. (공격 대상이 적어 보안에 유리합니다)

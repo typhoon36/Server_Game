@@ -24,30 +24,30 @@ where go >nul 2>nul
 if errorlevel 1 goto :no_go
 
 rem protocol.proto 파일이 이 폴더에 있는지 확인합니다.
-if not exist "protocol.proto" goto :no_proto
+if not exist "protocol\protocol.proto" goto :no_proto
 
 rem 유니티 출력 폴더가 없으면 새로 만듭니다.
 if not exist "%UNITY_OUT%" mkdir "%UNITY_OUT%"
 
 rem ---------- 1) Go 서버용 번역 (protocol.pb.go 생성) ----------
 echo [1/3] Generating Go file...
-protoc --go_out=. --go_opt=paths=source_relative protocol.proto
+protoc -I protocol --go_out=server --go_opt=paths=source_relative protocol/protocol.proto
 if errorlevel 1 goto :fail_go
-if not exist "protocol.pb.go" goto :fail_go
+if not exist "server\protocol.pb.go" goto :fail_go
 
 rem ---------- 2) 유니티 C# 번역 (Protocol.cs 생성) ----------
 echo [2/3] Generating Unity C# file...
-protoc --csharp_out="%UNITY_OUT%" protocol.proto
+protoc -I protocol --csharp_out="%UNITY_OUT%" protocol/protocol.proto
 if errorlevel 1 goto :fail_cs
 if not exist "%UNITY_OUT%\Protocol.cs" goto :fail_cs
 
 rem ---------- 3) Go 서버 코드 검사 (번역 결과와 main.go 가 서로 맞는지 확인) ----------
 echo [3/3] Checking Go server code...
-go vet .
+go vet ./server
 if errorlevel 1 goto :fail_vet
 
 echo.
-echo [DONE] protocol.pb.go and Protocol.cs were generated and the Go server code is OK.
+echo [DONE] server\protocol.pb.go and Protocol.cs were generated and the Go server code is OK.
 echo Unity folder: %UNITY_OUT%
 goto :end
 
