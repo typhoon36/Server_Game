@@ -3,11 +3,22 @@
 #  Caddy 는 웹소켓(wss) 연결도 별도 설정 없이 자동으로 통과시켜 줍니다.
 # ============================================================
 
+# Unity Mono ClientWebSocket 호환을 위해 HTTP/1.1 프로토콜만 사용합니다.
+{
+	servers {
+		protocols h1
+	}
+}
+
+	http://localhost, https://localhost {
+		reverse_proxy gameserver:8080
+}
+
 # {$SITE_ADDRESS} 는 .env 의 SITE_ADDRESS 값으로 채워집니다.
 #  - 내 PC 테스트:  SITE_ADDRESS=localhost       -> Caddy 가 임시(자체 서명) 인증서를 만들어 줍니다.
-#  - 클라우드 배포: SITE_ADDRESS=game.내도메인.com -> Let's Encrypt 정식 인증서를 자동 발급/갱신합니다.
+#  - 클라우드 배포: SITE_ADDRESS=https://xn--220b31d95hq8o.com -> Let's Encrypt 정식 인증서를 자동 발급/갱신합니다.
 #    (조건: 도메인 A 레코드가 서버 공인 IP를 가리키고, 서버 방화벽에서 80, 443 이 열려 있어야 합니다)
-	{$SITE_ADDRESS} {
+{$SITE_ADDRESS} {
 	# 들어온 모든 요청을 컨테이너 서비스 이름 gameserver 의 8080 포트로 전달합니다. (127.0.0.1 이 아닙니다)
 	reverse_proxy gameserver:8080
 }
