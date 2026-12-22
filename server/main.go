@@ -46,7 +46,8 @@ const (
 	fixedDeltaTime  = 0.05                  // 한 틱이 나타내는 게임 속 시간(초)입니다. 20Hz = 0.05초.
 	tickInterval    = 50 * time.Millisecond // 서버 틱의 실제 간격입니다.
 	serverMoveSpeed = 5.0                   // 기본 이동 속도(m/초)입니다.
-	mapLimit        = 40.0                  // 맵 경계입니다. 80m x 80m 아레나이므로 x, z 는 -40 ~ +40 입니다.
+	mapLimitX       = 50.0                  // 가로(X) 맵 경계입니다. (-50 ~ +50 = 100m)
+	mapLimitZ       = 32.0                  // 세로(Z) 맵 경계입니다. (-32 ~ +32 = 64m)
 	maxCatchUpTicks = 3                     // 서버가 밀렸을 때 한 번에 따라잡을 수 있는 최대 틱 수입니다.
 	maxInputQueue   = 16                    // 유저 한 명당 처리 대기 이동 입력의 최대 개수입니다.
 
@@ -77,8 +78,10 @@ const (
 	phase1EndTick           = 1200 // Phase 1(파밍기)이 끝나는 틱입니다. 1:00.
 	phase2EndTick           = 3000 // Phase 2(압박기)가 끝나는 틱입니다. 2:30.
 	matchDurationTicks      = 4200 // 매치 전체 길이입니다. 3:30.
-	phase2EndBound          = 12.0 // Phase 2 종료 시점의 안전 구역 반변 길이(m)입니다. (40 -> 12)
-	phase3EndBound          = 3.0  // Phase 3 종료 시점의 안전 구역 반변 길이(m)입니다. (12 -> 3)
+	phase2EndBoundX         = 15.0 // Phase 2 종료 시점의 가로 안전 구역 반변 길이(m)입니다.
+	phase2EndBoundZ         = 9.6  // Phase 2 종료 시점의 세로 안전 구역 반변 길이(m)입니다.
+	phase3EndBoundX         = 3.75 // Phase 3 종료 시점의 가로 안전 구역 반변 길이(m)입니다.
+	phase3EndBoundZ         = 2.4  // Phase 3 종료 시점의 세로 안전 구역 반변 길이(m)입니다.
 	zoneDamageIntervalTicks = 20   // 장외 피해를 주는 간격입니다. 20틱 = 1초.
 	zoneDamagePhase12       = 10.0 // Phase 1~2 의 장외 피해입니다.
 	zoneDamagePhase3        = 20.0 // Phase 3 의 장외 피해입니다.
@@ -189,7 +192,9 @@ const moveStepPerTick float32 = serverMoveSpeed * fixedDeltaTime
 const projectileStepPerTick float32 = projectileSpeed * fixedDeltaTime
 
 // 맵 경계를 float32 로 바꿔 둔 값입니다.
-const mapLimitF32 float32 = mapLimit
+const mapLimitXF32 float32 = mapLimitX
+const mapLimitZF32 float32 = mapLimitZ
+
 
 // 몬스터 종류 번호입니다. (MobState.kind 와 같은 값입니다)
 const (
@@ -204,26 +209,26 @@ const mobIDBase int64 = 1 << 40
 // [보안] 쿼리 토큰(?token=...) 허용 여부입니다. 기본 false 이며 환경변수 ALLOW_QUERY_TOKEN=true 일 때만 켭니다.
 var allowQueryToken = false
 
-// 6인 스폰 포인트입니다. 반경 32m 의 정육각형 꼭짓점 6개입니다. (x, z 순서)
+// 6인 스폰 포인트입니다. 직사각형 비율에 맞춘 6개 지점입니다. (x, z 순서)
 var spawnPoints = [maxRoomPlayers][2]float32{
-	{32, 0},        // 0° 꼭짓점입니다.
-	{16, 27.713},   // 60° 꼭짓점입니다. (32 × 0.866 = 27.713)
-	{-16, 27.713},  // 120° 꼭짓점입니다.
-	{-32, 0},       // 180° 꼭짓점입니다.
-	{-16, -27.713}, // 240° 꼭짓점입니다.
-	{16, -27.713},  // 300° 꼭짓점입니다.
+	{42, 0},
+	{21, 24},
+	{-21, 24},
+	{-42, 0},
+	{-21, -24},
+	{21, -24},
 }
 
-// 에너지 캡슐 고정 위치 10곳입니다. (외곽 6곳 + 중간 4곳)
+// 에너지 캡슐 고정 위치 10곳입니다.
 var boxSpots = [boxCount][2]float32{
-	{-34, -34}, {34, -34}, {-34, 34}, {34, 34}, // 외곽 모서리 4곳입니다.
-	{0, -36}, {0, 36}, // 외곽 위아래 2곳입니다.
-	{-18, -18}, {18, -18}, {-18, 18}, {18, 18}, // 중간 구역 4곳입니다.
+	{-42, -26}, {42, -26}, {-42, 26}, {42, 26},
+	{0, -28}, {0, 28},
+	{-22, -14}, {22, -14}, {-22, 14}, {22, 14},
 }
 
-// 경비 드론 고정 위치 6곳입니다. (중간 구역, 반경 14m 의 육각형)
+// 경비 드론 고정 위치 6곳입니다.
 var droneSpots = [droneCount][2]float32{
-	{12.12, 7}, {0, 14}, {-12.12, 7}, {-12.12, -7}, {0, -14}, {12.12, -7},
+	{16, 6}, {0, 12}, {-16, 6}, {-16, -6}, {0, -12}, {16, -6},
 }
 
 // ===================== 실제 접속자 IP 추출 =====================
@@ -764,21 +769,26 @@ func phaseForTick(t uint32) int32 {
 	return 3 // 서든데스입니다.
 }
 
-// 틱 번호로 현재 안전 구역의 "반변 길이"(m)를 계산하는 함수입니다. (일정 속도로 연속 축소)
-func safeBoundForTick(t uint32) float32 {
-	if t < phase1EndTick { // Phase 1 이라면
-		return mapLimitF32 // 축소 없이 40m 그대로입니다.
+// 틱 번호로 현재 안전 구역의 가로(X)·세로(Z) "반변 길이"(m)를 계산하는 함수입니다.
+func safeBoundsForTick(t uint32) (float32, float32) {
+	if t < phase1EndTick {
+		return mapLimitXF32, mapLimitZF32
 	}
-	if t < phase2EndTick { // Phase 2 라면 40 -> 12 로 줄입니다.
-		f := float64(t-phase1EndTick) / float64(phase2EndTick-phase1EndTick) // 0.0 ~ 1.0 진행률입니다.
-		return float32(mapLimit + (phase2EndBound-mapLimit)*f)               // 직선으로 줄입니다.
+	if t < phase2EndTick {
+		f := float64(t-phase1EndTick) / float64(phase2EndTick-phase1EndTick)
+		bx := float32(mapLimitX + (phase2EndBoundX-mapLimitX)*f)
+		bz := float32(mapLimitZ + (phase2EndBoundZ-mapLimitZ)*f)
+		return bx, bz
 	}
-	if t >= matchDurationTicks { // 매치 시간이 다 지났다면
-		return phase3EndBound // 최종값으로 고정합니다.
+	if t >= matchDurationTicks {
+		return phase3EndBoundX, phase3EndBoundZ
 	}
-	f := float64(t-phase2EndTick) / float64(matchDurationTicks-phase2EndTick) // Phase 3 진행률입니다.
-	return float32(phase2EndBound + (phase3EndBound-phase2EndBound)*f)        // 12 -> 3 으로 줄입니다.
+	f := float64(t-phase2EndTick) / float64(matchDurationTicks-phase2EndTick)
+	bx := float32(phase2EndBoundX + (phase3EndBoundX-phase2EndBoundX)*f)
+	bz := float32(phase2EndBoundZ + (phase3EndBoundZ-phase2EndBoundZ)*f)
+	return bx, bz
 }
+
 
 // 방의 현재 매치 경과 시간(초)을 돌려주는 함수입니다.
 func (r *Room) matchTimeLocked() float32 {
@@ -904,16 +914,19 @@ func (r *Room) snapshotLocked() []byte {
 	if r.started {      // 매치가 시작되었다면
 		phase = phaseForTick(r.matchTick) // 현재 페이즈를 계산합니다.
 	}
+	sbX, sbZ := safeBoundsForTick(r.matchTick)
 	return marshalServerMessage(&ServerMessage{
 		Payload: &ServerMessage_Snapshot{Snapshot: &RoomSnapshot{
-			Players:     players,                       // 플레이어 상태 목록입니다.
-			ServerTick:  r.tick,                        // 서버 틱 번호입니다.
-			Projectiles: projs,                         // 투사체 목록입니다.
-			SafeBound:   safeBoundForTick(r.matchTick), // 현재 안전 구역 반변 길이입니다.
-			MatchTime:   r.matchTimeLocked(),           // 매치 경과 시간(초)입니다.
-			Phase:       phase,                         // 현재 페이즈입니다.
-			Mobs:        mobList,                       // [14.5단계] 몬스터 목록입니다.
-			Meteors:     zones,                         // [14.5단계] 유성 장판 목록입니다.
+			Players:     players,
+			ServerTick:  r.tick,
+			Projectiles: projs,
+			SafeBound:   sbX,
+			SafeBoundX:  sbX,
+			SafeBoundZ:  sbZ,
+			MatchTime:   r.matchTimeLocked(),
+			Phase:       phase,
+			Mobs:        mobList,
+			Meteors:     zones,
 		}},
 	})
 }
@@ -1235,8 +1248,8 @@ func (r *Room) dropGemsLocked(x, z float32, count int) {
 		r.nextGemID++                        // 새 보석 번호를 만듭니다.
 		g := &gem{
 			id:  r.nextGemID,                                         // 보석 번호입니다.
-			x:   clampF32(x+float32(math.Cos(ang)*rad), mapLimitF32), // 흩어진 좌우 위치입니다. (맵 밖으로 안 나가게)
-			z:   clampF32(z+float32(math.Sin(ang)*rad), mapLimitF32), // 앞뒤 위치입니다.
+			x:   clampF32(x+float32(math.Cos(ang)*rad), mapLimitXF32), // 흩어진 좌우 위치입니다.
+			z:   clampF32(z+float32(math.Sin(ang)*rad), mapLimitZF32), // 앞뒤 위치입니다.
 			exp: gemExp,                                              // 경험치량(25)입니다.
 		}
 		r.gems = append(r.gems, g) // 서버 메모리에 보석을 등록합니다.
@@ -1483,7 +1496,7 @@ func (r *Room) stepProjectilesLocked() {
 		if destroyed { // 소멸했다면
 			continue // alive 에 넣지 않습니다.
 		}
-		if p.traveled >= projectileRange || absF32(p.x) > mapLimitF32 || absF32(p.z) > mapLimitF32 { // 사거리나 맵 경계에 닿았다면
+		if p.traveled >= projectileRange || absF32(p.x) > mapLimitXF32 || absF32(p.z) > mapLimitZF32 { // 사거리나 맵 경계에 닿았다면
 			continue // 소멸합니다.
 		}
 		alive = append(alive, p) // 아직 날아가는 중이므로 살려 둡니다.
@@ -1745,8 +1758,8 @@ func (r *Room) stepPlayersLocked() {
 		canMove := !m.isDead && !r.ended         // 살아 있고 매치가 안 끝났을 때만 움직일 수 있습니다.
 		if canMove && (in.x != 0 || in.z != 0) { // 움직일 수 있고 방향이 있다면
 			step := moveStepPerTick * m.moveMult(r.matchTick) // 이번 틱 이동량입니다. (기본 0.25m × 속도 배율)
-			m.x = clampF32(m.x+in.x*step, mapLimitF32)        // 좌우 위치를 갱신합니다.
-			m.z = clampF32(m.z+in.z*step, mapLimitF32)        // 앞뒤 위치를 갱신합니다.
+			m.x = clampF32(m.x+in.x*step, mapLimitXF32)        // 좌우 위치를 갱신합니다.
+			m.z = clampF32(m.z+in.z*step, mapLimitZF32)        // 앞뒤 위치를 갱신합니다.
 		}
 		m.processedSeq = in.seq // 위치를 바꾼 순간에 "여기까지 처리했다"는 번호를 같이 기록합니다.
 		r.dirty = true          // 방송하라고 표시합니다.
@@ -1758,16 +1771,16 @@ func (r *Room) stepZoneLocked() {
 	if r.matchTick%zoneDamageIntervalTicks != 0 { // 피해 간격(1초)이 아니라면
 		return // 이번 틱에는 피해가 없습니다.
 	}
-	bound := float64(safeBoundForTick(r.matchTick)) // 지금 안전 구역 반변 길이입니다.
-	dmg := float32(zoneDamagePhase12)               // 기본 피해입니다.
-	if phaseForTick(r.matchTick) == 3 {             // Phase 3 라면
+	bx, bz := safeBoundsForTick(r.matchTick) // 지금 가로·세로 안전 구역 반변 길이입니다.
+	dmg := float32(zoneDamagePhase12)        // 기본 피해입니다.
+	if phaseForTick(r.matchTick) == 3 {      // Phase 3 라면
 		dmg = zoneDamagePhase3 // 피해가 2배입니다.
 	}
 	for _, m := range r.members { // 모든 사람을 검사합니다.
 		if m.isDead { // 죽은 사람이라면
 			continue // 건너뜁니다.
 		}
-		if math.Abs(float64(m.x)) > bound || math.Abs(float64(m.z)) > bound { // 안전 구역 밖이라면
+		if math.Abs(float64(m.x)) > float64(bx) || math.Abs(float64(m.z)) > float64(bz) { // 안전 구역 밖이라면
 			r.applyDamageLocked(m, dmg, 0) // 쏜 사람 없이 피해를 줍니다.
 		}
 	}
@@ -1775,10 +1788,10 @@ func (r *Room) stepZoneLocked() {
 
 // 현재 안전 구역 안에 있는 스폰 포인트 중 하나를 무작위로 고르는 함수입니다. 없으면 맵 중앙입니다.
 func (r *Room) pickRespawnLocked() (float32, float32) {
-	bound := safeBoundForTick(r.matchTick)       // 지금 안전 구역 반변 길이입니다.
+	bx, bz := safeBoundsForTick(r.matchTick)     // 지금 가로·세로 안전 구역 반변 길이입니다.
 	candidates := make([]int, 0, maxRoomPlayers) // 후보 번호 목록입니다.
 	for i, sp := range spawnPoints {             // 모든 스폰 포인트를 살펴봅니다.
-		if absF32(sp[0]) <= bound && absF32(sp[1]) <= bound { // 안전 구역 안이라면
+		if absF32(sp[0]) <= bx && absF32(sp[1]) <= bz { // 안전 구역 안이라면
 			candidates = append(candidates, i) // 후보에 넣습니다.
 		}
 	}
@@ -2426,7 +2439,7 @@ func main() {
 	server := &http.Server{
 		Addr: addr, Handler: mux, ReadHeaderTimeout: headerReadTimeout, // 헤더를 너무 느리게 보내는 연결을 끊는 설정입니다.
 	}
-	log.Printf("서버 시작: %s (고정 틱 %v, 틱당 이동 %.2fm, 방 정원 %d명, 맵 ±%.0fm, 쿼리 토큰 허용=%v)",
-		addr, tickInterval, moveStepPerTick, maxRoomPlayers, mapLimit, allowQueryToken) // 시작 안내를 남깁니다.
+	log.Printf("서버 시작: %s (고정 틱 %v, 틱당 이동 %.2fm, 방 정원 %d명, 맵 ±%.0fm x ±%.0fm, 쿼리 토큰 허용=%v)",
+		addr, tickInterval, moveStepPerTick, maxRoomPlayers, mapLimitX, mapLimitZ, allowQueryToken) // 시작 안내를 남깁니다.
 	log.Fatal(server.ListenAndServe()) // 접속을 기다립니다. (암호화는 앞단의 Caddy 가 담당합니다)
 }

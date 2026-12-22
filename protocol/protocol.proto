@@ -214,6 +214,10 @@ message RoomSnapshot {
   repeated MobState mobs = 7;
   // 아직 터지지 않은 유성 장판 목록입니다.
   repeated MeteorZone meteors = 8;
+
+    // [직사각형 맵 추가] 가로(X)·세로(Z) 현재 안전 구역 반변 길이(m)입니다.
+  float safe_bound_x = 9;
+  float safe_bound_z = 10;
 }
 
 // [경험치 보석 생성] 서버 -> 유니티: "맵에 경험치 보석이 생겼어요" (화면에 보석을 그리는 용도)

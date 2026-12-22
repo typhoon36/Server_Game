@@ -1101,7 +1101,10 @@ type RoomSnapshot struct {
 	// 맵에 있는 모든 몬스터(죽어서 리스폰 대기 중인 것 포함) 목록입니다.
 	Mobs []*MobState `protobuf:"bytes,7,rep,name=mobs,proto3" json:"mobs,omitempty"`
 	// 아직 터지지 않은 유성 장판 목록입니다.
-	Meteors       []*MeteorZone `protobuf:"bytes,8,rep,name=meteors,proto3" json:"meteors,omitempty"`
+	Meteors []*MeteorZone `protobuf:"bytes,8,rep,name=meteors,proto3" json:"meteors,omitempty"`
+	// [직사각형 맵 추가] 가로(X)·세로(Z) 현재 안전 구역 반변 길이(m)입니다.
+	SafeBoundX    float32 `protobuf:"fixed32,9,opt,name=safe_bound_x,json=safeBoundX,proto3" json:"safe_bound_x,omitempty"`
+	SafeBoundZ    float32 `protobuf:"fixed32,10,opt,name=safe_bound_z,json=safeBoundZ,proto3" json:"safe_bound_z,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1190,6 +1193,20 @@ func (x *RoomSnapshot) GetMeteors() []*MeteorZone {
 		return x.Meteors
 	}
 	return nil
+}
+
+func (x *RoomSnapshot) GetSafeBoundX() float32 {
+	if x != nil {
+		return x.SafeBoundX
+	}
+	return 0
+}
+
+func (x *RoomSnapshot) GetSafeBoundZ() float32 {
+	if x != nil {
+		return x.SafeBoundZ
+	}
+	return 0
 }
 
 // [경험치 보석 생성] 서버 -> 유니티: "맵에 경험치 보석이 생겼어요" (화면에 보석을 그리는 용도)
@@ -1762,7 +1779,7 @@ const file_protocol_proto_rawDesc = "" +
 	"MeteorZone\x12)\n" +
 	"\bposition\x18\x01 \x01(\v2\r.game.Vector3R\bposition\x12\x16\n" +
 	"\x06radius\x18\x02 \x01(\x02R\x06radius\x12!\n" +
-	"\fexplode_tick\x18\x03 \x01(\rR\vexplodeTick\"\xb9\x02\n" +
+	"\fexplode_tick\x18\x03 \x01(\rR\vexplodeTick\"\xfd\x02\n" +
 	"\fRoomSnapshot\x12+\n" +
 	"\aplayers\x18\x01 \x03(\v2\x11.game.PlayerStateR\aplayers\x12\x1f\n" +
 	"\vserver_tick\x18\x02 \x01(\rR\n" +
@@ -1774,7 +1791,12 @@ const file_protocol_proto_rawDesc = "" +
 	"match_time\x18\x05 \x01(\x02R\tmatchTime\x12\x14\n" +
 	"\x05phase\x18\x06 \x01(\x05R\x05phase\x12\"\n" +
 	"\x04mobs\x18\a \x03(\v2\x0e.game.MobStateR\x04mobs\x12*\n" +
-	"\ameteors\x18\b \x03(\v2\x10.game.MeteorZoneR\ameteors\"k\n" +
+	"\ameteors\x18\b \x03(\v2\x10.game.MeteorZoneR\ameteors\x12 \n" +
+	"\fsafe_bound_x\x18\t \x01(\x02R\n" +
+	"safeBoundX\x12 \n" +
+	"\fsafe_bound_z\x18\n" +
+	" \x01(\x02R\n" +
+	"safeBoundZ\"k\n" +
 	"\bSpawnGem\x12\x15\n" +
 	"\x06gem_id\x18\x01 \x01(\x03R\x05gemId\x12)\n" +
 	"\bposition\x18\x02 \x01(\v2\r.game.Vector3R\bposition\x12\x1d\n" +
