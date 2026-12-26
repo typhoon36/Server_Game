@@ -73,21 +73,21 @@ const (
 
 // 매치 진행 관련 설정값 묶음입니다. (시간은 틱 단위이며 1초 = 20틱입니다)
 const (
-	minPlayersToStart       = 2    // 매치를 시작하기 위한 최소 인원입니다.
-	lobbyWaitTicks          = 200  // 최소 인원이 모인 뒤 시작까지 기다리는 시간입니다. 200틱 = 10초.
-	phase1EndTick           = 1200 // Phase 1(파밍기)이 끝나는 틱입니다. 1:00.
-	phase2EndTick           = 3000 // Phase 2(압박기)가 끝나는 틱입니다. 2:30.
-	matchDurationTicks      = 4200 // 매치 전체 길이입니다. 3:30.
-	phase2EndBoundX         = 15.0 // Phase 2 종료 시점의 가로 안전 구역 반변 길이(m)입니다.
-	phase2EndBoundZ         = 7.5  // Phase 2 종료 시점의 세로 안전 구역 반변 길이(m)입니다. (2:1 비율 유지)
-	phase3EndBoundX         = 3.75 // Phase 3 종료 시점의 가로 안전 구역 반변 길이(m)입니다.
+	minPlayersToStart       = 2     // 매치를 시작하기 위한 최소 인원입니다.
+	lobbyWaitTicks          = 200   // 최소 인원이 모인 뒤 시작까지 기다리는 시간입니다. 200틱 = 10초.
+	phase1EndTick           = 1200  // Phase 1(파밍기)이 끝나는 틱입니다. 1:00.
+	phase2EndTick           = 3000  // Phase 2(압박기)가 끝나는 틱입니다. 2:30.
+	matchDurationTicks      = 4200  // 매치 전체 길이입니다. 3:30.
+	phase2EndBoundX         = 15.0  // Phase 2 종료 시점의 가로 안전 구역 반변 길이(m)입니다.
+	phase2EndBoundZ         = 7.5   // Phase 2 종료 시점의 세로 안전 구역 반변 길이(m)입니다. (2:1 비율 유지)
+	phase3EndBoundX         = 3.75  // Phase 3 종료 시점의 가로 안전 구역 반변 길이(m)입니다.
 	phase3EndBoundZ         = 1.875 // Phase 3 종료 시점의 세로 안전 구역 반변 길이(m)입니다.
-	zoneDamageIntervalTicks = 20   // 장외 피해를 주는 간격입니다. 20틱 = 1초.
-	zoneDamagePhase12       = 10.0 // Phase 1~2 의 장외 피해입니다.
-	zoneDamagePhase3        = 20.0 // Phase 3 의 장외 피해입니다.
-	respawnDelayTicks       = 60   // 사망 후 부활까지의 시간입니다. 60틱 = 3초.
-	maxRespawns             = 1    // Phase 1 에서 부활할 수 있는 횟수입니다.
-	endLingerTicks          = 200  // 매치 종료 후 방을 닫기까지 기다리는 시간입니다. 10초.
+	zoneDamageIntervalTicks = 20    // 장외 피해를 주는 간격입니다. 20틱 = 1초.
+	zoneDamagePhase12       = 10.0  // Phase 1~2 의 장외 피해입니다.
+	zoneDamagePhase3        = 20.0  // Phase 3 의 장외 피해입니다.
+	respawnDelayTicks       = 60    // 사망 후 부활까지의 시간입니다. 60틱 = 3초.
+	maxRespawns             = 1     // Phase 1 에서 부활할 수 있는 횟수입니다.
+	endLingerTicks          = 200   // 매치 종료 후 방을 닫기까지 기다리는 시간입니다. 10초.
 )
 
 // 몬스터·보스·보석 관련 설정값 묶음입니다.
@@ -123,6 +123,43 @@ const (
 	bossRageTicks  = 20    // 광폭화 강타 주기입니다. 1.0초.
 	bossRageHP     = 250.0 // 이 체력 이하가 되면 광폭화합니다. (50%)
 	bossGems       = 10    // 워든 처치 시 보석 개수입니다.
+
+	// [19.1단계] 보스 다중 공격 패턴 설정값입니다.
+	bossSpreadCount     = 3                      // 기본 부채꼴 탄막 발사 수입니다.
+	bossRageSpreadCount = 5                      // 광폭화 부채꼴 탄막 발사 수입니다.
+	bossSpreadHalfAngle = 20.0 * math.Pi / 180.0 // 부채꼴 탄막 절반 각도(20도)입니다. (전체 40도)
+	bossBulletSpeed     = 10.0                   // 보스 탄막 속도(m/초)입니다.
+	bossBulletRange     = 12.0                   // 보스 탄막 최대 사거리(m)입니다.
+	bossBulletRadius    = 0.35                   // 보스 탄막 충돌 반경(m)입니다.
+	bossBulletDamage    = 12.0                   // 보스 탄막 피해량입니다.
+	bossSpreadTicks     = 50                     // 기본 부채꼴 탄막 쿨타임입니다. 2.5초.
+	bossRageSpreadTicks = 30                     // 광폭화 부채꼴 탄막 쿨타임입니다. 1.5초.
+
+	bossDashMinDist    = 3.0  // 돌진을 시작하는 최소 거리(m)입니다.
+	bossTelegraphTicks = 20   // 돌진 전조 경고 시간입니다. 20틱 = 1.0초.
+	bossDashSpeed      = 16.0 // 돌진 속도(m/초)입니다.
+	bossDashMaxDist    = 8.0  // 돌진 최대 거리(m)입니다.
+	bossDashDamage     = 25.0 // 돌진 피해량입니다.
+	bossDashKnockback  = 3.0  // 돌진 넉백 거리(m)입니다.
+	bossDashTicks      = 140  // 기본 돌진 쿨타임입니다. 7.0초.
+	bossRageDashTicks  = 90   // 광폭화 돌진 쿨타임입니다. 4.5초.
+	bossDashRecover    = 10   // 돌진 종료 후 경직 시간입니다. 10틱 = 0.5초.
+
+	bossMeteorTicks     = 120  // 기본 보스 유성 쿨타임입니다. 6.0초.
+	bossRageMeteorTicks = 80   // 광폭화 보스 유성 쿨타임입니다. 4.0초.
+	bossMeteorDelay     = 30   // 보스 유성 폭발 지연 시간입니다. 30틱 = 1.5초.
+	bossMeteorRadius    = 2.5  // 보스 유성 폭발 반경(m)입니다.
+	bossMeteorDamage    = 20.0 // 보스 유성 피해량입니다.
+	bossMeteorCount     = 1    // 기본 보스 유성 개수입니다.
+	bossRageMeteorCount = 3    // 광폭화 보스 유성 최대 개수입니다.
+
+	bossInitSpreadDelay = 40  // 보스 등장 후 첫 탄막 대기 틱입니다. 2.0초.
+	bossInitDashDelay   = 100 // 보스 등장 후 첫 돌진 대기 틱입니다. 5.0초.
+	bossInitMeteorDelay = 60  // 보스 등장 후 첫 유성 대기 틱입니다. 3.0초.
+
+	bossStateIdle      = 0 // 보스 일반 상태입니다.
+	bossStateTelegraph = 1 // 보스 돌진 전조 경고 상태입니다.
+	bossStateDash      = 2 // 보스 돌진 중 상태입니다.
 
 	gemExp          = 25  // 보석 1개의 경험치입니다.
 	gemPickupRadius = 2.5 // 보석을 줍는 반경(m)입니다.
@@ -194,7 +231,6 @@ const projectileStepPerTick float32 = projectileSpeed * fixedDeltaTime
 // 맵 경계를 float32 로 바꿔 둔 값입니다.
 const mapLimitXF32 float32 = mapLimitX
 const mapLimitZF32 float32 = mapLimitZ
-
 
 // 몬스터 종류 번호입니다. (MobState.kind 와 같은 값입니다)
 const (
@@ -317,7 +353,7 @@ func (l *rateLimiter) Allow(ip string) bool {
 	if b.tokens < 1 { // 잔액이 1회분 미만이라면
 		return false // 차단합니다.
 	}
-	b.tokens-- // 요청 1회분을 출금합니다.
+	b.tokens--  // 요청 1회분을 출금합니다.
 	return true // 허용합니다.
 }
 
@@ -385,7 +421,7 @@ func playerTokenKey(playerID int64) string {
 func initStorage() {
 	databaseURL := mustGetEnv("DATABASE_URL", "예: postgres://사용자:비밀번호@postgres:5432/DB이름?sslmode=disable (docker-compose.yml 과 .env 를 확인하세요)") // 필수 설정을 검사합니다.
 	redisPassword := mustGetEnv("REDIS_PASSWORD", ".env 파일에 REDIS_PASSWORD 를 적었는지, compose 가 gameserver 에 전달하는지 확인하세요")                        // 필수 설정을 검사합니다.
-	redisAddr := getEnv("REDIS_ADDR", defaultRedisAddr)                                                                                                    // Redis 주소는 기본값을 허용합니다.
+	redisAddr := getEnv("REDIS_ADDR", defaultRedisAddr)                                                                                        // Redis 주소는 기본값을 허용합니다.
 
 	var err error                               // 오류를 담을 변수입니다.
 	db, err = sql.Open("postgres", databaseURL) // 연결 통로를 만듭니다. (아직 실제로 접속하지 않습니다)
@@ -440,7 +476,7 @@ func initStorage() {
 			log.Fatal("Redis 에 연결할 수 없습니다. Redis 컨테이너 상태와 REDIS_ADDR, REDIS_PASSWORD 를 확인하세요: ", err) // 안내하고 종료합니다.
 		}
 		log.Println("Redis 준비를 기다리는 중...") // 기다린다고 알립니다.
-		time.Sleep(startupRetry)              // 잠시 쉽니다.
+		time.Sleep(startupRetry)           // 잠시 쉽니다.
 	}
 	log.Println("Redis 연결 성공") // 성공을 알립니다.
 }
@@ -557,7 +593,7 @@ func (c *Client) writePump() {
 				return    // 배달 고루틴을 끝냅니다.
 			}
 		case <-ticker.C: // 확인 신호를 보낼 시간이 되었다면
-			c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))                 // 제한시간을 정합니다.
+			c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))                   // 제한시간을 정합니다.
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil { // Ping 을 보냅니다.
 				c.Close() // 실패하면 종료합니다.
 				return    // 배달 고루틴을 끝냅니다.
@@ -579,9 +615,12 @@ type queuedInput struct {
 // 날아가고 있는 투사체 1개의 양식입니다.
 type projectile struct {
 	id         int64          // 투사체 고유 번호입니다.
-	ownerID    int64          // 쏜 플레이어 번호입니다.
+	ownerID    int64          // 쏜 플레이어 또는 보스 번호입니다.
+	hostile    bool           // 보스가 쏜 적대 투사체인지 나타냅니다. (true 면 플레이어만 맞힙니다)
 	x, z       float32        // 현재 위치입니다.
 	dx, dz     float32        // 날아가는 방향입니다. (길이 1)
+	step       float32        // 한 틱에 이동하는 거리(m)입니다.
+	maxRange   float32        // 최대 사거리(m)입니다.
 	traveled   float32        // 지금까지 날아간 거리(m)입니다.
 	radius     float32        // 충돌 반경(m)입니다.
 	damage     float32        // 명중 시 피해량입니다.
@@ -591,19 +630,30 @@ type projectile struct {
 
 // 몬스터(상자·드론·보스) 1개의 양식입니다.
 type mob struct {
-	id        int64   // 몬스터 고유 번호입니다.
-	kind      int     // 종류입니다. (mobBox, mobDrone, mobBoss)
-	x, z      float32 // 현재 위치입니다.
-	homeX     float32 // 스폰(복귀) 위치의 좌우 값입니다.
-	homeZ     float32 // 스폰(복귀) 위치의 앞뒤 값입니다.
-	hp        float32 // 현재 체력입니다.
-	maxHP     float32 // 최대 체력입니다.
-	radius    float32 // 몸 반경(m)입니다.
-	alive     bool    // 살아 있는지 나타냅니다.
-	respawnAt uint32  // 리스폰 예정 매치 틱입니다. (상자·드론만)
-	fuseAt    uint32  // 드론 자폭 예정 틱입니다. 0 이면 타이머가 안 돌고 있습니다.
-	nextAtk   uint32  // 보스가 다음에 강타할 수 있는 틱입니다.
-	enraged   bool    // 보스 광폭화 여부입니다.
+	id           int64          // 몬스터 고유 번호입니다.
+	kind         int            // 종류입니다. (mobBox, mobDrone, mobBoss)
+	x, z         float32        // 현재 위치입니다.
+	homeX        float32        // 스폰(복귀) 위치의 좌우 값입니다.
+	homeZ        float32        // 스폰(복귀) 위치의 앞뒤 값입니다.
+	hp           float32        // 현재 체력입니다.
+	maxHP        float32        // 최대 체력입니다.
+	radius       float32        // 몸 반경(m)입니다.
+	alive        bool           // 살아 있는지 나타냅니다.
+	respawnAt    uint32         // 리스폰 예정 매치 틱입니다. (상자·드론만)
+	fuseAt       uint32         // 드론 자폭 예정 틱입니다. 0 이면 타이머가 안 돌고 있습니다.
+	nextAtk      uint32         // 보스가 다음에 강타할 수 있는 틱입니다.
+	enraged      bool           // 보스 광폭화 여부입니다.
+	bossState    int            // [19.1단계] 보스 행동 상태입니다. (0=일반, 1=돌진 전조, 2=돌진 중)
+	stateUntil   uint32         // 현재 보스 상태가 끝나는 매치 틱입니다.
+	dashDirX     float32        // 돌진 방향 좌우 성분입니다.
+	dashDirZ     float32        // 돌진 방향 앞뒤 성분입니다.
+	dashTargetX  float32        // 돌진 도착 예정 X 좌표입니다.
+	dashTargetZ  float32        // 돌진 도착 예정 Z 좌표입니다.
+	dashHit      map[int64]bool // 이번 돌진으로 이미 맞힌 플레이어 번호 목록입니다.
+	nextSpread   uint32         // 보스 다음 부채꼴 탄막 가능 매치 틱입니다.
+	nextDash     uint32         // 보스 다음 돌진 가능 매치 틱입니다.
+	nextMeteor   uint32         // 보스 다음 유성 낙하 가능 매치 틱입니다.
+	recoverUntil uint32         // 돌진 종료 후 경직이 끝나는 매치 틱입니다.
 }
 
 // 맵에 떨어져 있는 경험치 보석 1개의 양식입니다.
@@ -613,12 +663,14 @@ type gem struct {
 	exp  int32   // 주울 때 얻는 경험치입니다.
 }
 
-// 예약된 유성 장판 1개의 양식입니다. (C10)
+// 예약된 유성 장판 1개의 양식입니다. (C10 / 보스 유성)
 type meteor struct {
 	x, z    float32 // 폭발 위치입니다.
 	at      uint32  // [14.5단계] 폭발할 "방 전체 틱(r.tick)"입니다. 스냅샷의 server_tick 과 같은 기준입니다.
-	ownerID int64   // 발동한 플레이어 번호입니다.
+	ownerID int64   // 발동한 플레이어 또는 보스 번호입니다.
 	damage  float32 // 폭발 피해입니다.
+	radius  float32 // 폭발 반경(m)입니다.
+	hostile bool    // 보스 유성인지 나타냅니다. (true 면 플레이어만 맞힙니다)
 }
 
 // 방 안에 있는 플레이어 한 명의 "칠판 기록" 양식입니다.
@@ -709,7 +761,7 @@ func marshalServerMessage(msg *ServerMessage) []byte {
 	out, err := proto.Marshal(msg) // 포장을 시도합니다.
 	if err != nil {                // 실패했다면
 		log.Println("서버 패킷 포장 실패:", err) // 오류를 기록합니다.
-		return nil                          // 빈 값을 돌려줍니다.
+		return nil                       // 빈 값을 돌려줍니다.
 	}
 	return out // 포장된 데이터를 돌려줍니다.
 }
@@ -789,7 +841,6 @@ func safeBoundsForTick(t uint32) (float32, float32) {
 	return bx, bz
 }
 
-
 // 방의 현재 매치 경과 시간(초)을 돌려주는 함수입니다.
 func (r *Room) matchTimeLocked() float32 {
 	return float32(float64(r.matchTick) * fixedDeltaTime) // 틱 수에 고정 시간을 곱합니다.
@@ -851,9 +902,9 @@ func orbPositions(m *Member, tick uint32) [][2]float64 {
 func (r *Room) snapshotLocked() []byte {
 	players := make([]*PlayerState, 0, len(r.members)) // 사람 목록을 담을 빈 상자입니다.
 	for _, m := range r.members {                      // 모든 사람을 돌아봅니다.
-		cardList := make([]string, 0, numCards)   // 가진 카드 ID 목록을 담을 상자입니다.
-		levels := make([]int32, numCards)         // [14.5단계] 카드 10종의 레벨을 담을 10칸 상자입니다.
-		for i := 0; i < numCards; i++ {           // 카드 10종을 살펴봅니다.
+		cardList := make([]string, 0, numCards) // 가진 카드 ID 목록을 담을 상자입니다.
+		levels := make([]int32, numCards)       // [14.5단계] 카드 10종의 레벨을 담을 10칸 상자입니다.
+		for i := 0; i < numCards; i++ {         // 카드 10종을 살펴봅니다.
 			levels[i] = int32(m.cards[i]) // 이 카드의 레벨을 칸에 적습니다. (0 = 없음)
 			if m.cards[i] > 0 {           // 이 카드를 가졌다면
 				cardList = append(cardList, cardIDs[i]) // ID 를 목록에 넣습니다.
@@ -885,28 +936,43 @@ func (r *Room) snapshotLocked() []byte {
 	}
 	mobList := make([]*MobState, 0, len(r.mobs)) // [14.5단계] 몬스터 목록 상자입니다.
 	for _, mb := range r.mobs {                  // 모든 몬스터를 돌아봅니다. (죽은 것도 포함해 클라이언트가 숨길 수 있게 합니다)
-		fusing := false              // 경고/광폭화 중인지 나타냅니다.
-		if mb.kind == mobDrone {     // 드론이라면
+		fusing := false          // 경고/광폭화 중인지 나타냅니다.
+		var bossState int32      // [19.1단계] 보스 행동 상태입니다.
+		var targetPos *Vector3   // 돌진 도착 예정 좌표입니다.
+		var stateEndTick uint32  // 상태 종료 서버 틱입니다.
+		if mb.kind == mobDrone { // 드론이라면
 			fusing = mb.fuseAt != 0 // 자폭 타이머가 돌고 있으면 true 입니다.
 		} else if mb.kind == mobBoss { // 보스라면
 			fusing = mb.enraged // 광폭화 상태이면 true 입니다.
+			bossState = int32(mb.bossState)
+			if mb.bossState != bossStateIdle {
+				targetPos = &Vector3{X: mb.dashTargetX, Y: 0, Z: mb.dashTargetZ}
+				if mb.stateUntil >= r.matchTick {
+					stateEndTick = r.tick + (mb.stateUntil - r.matchTick)
+				} else {
+					stateEndTick = r.tick
+				}
+			}
 		}
 		mobList = append(mobList, &MobState{
-			MobId:    mb.id,                              // 몬스터 번호입니다.
-			Kind:     int32(mb.kind),                     // 종류입니다. (1=캡슐, 2=드론, 3=보스)
-			Position: &Vector3{X: mb.x, Y: 0, Z: mb.z},   // 현재 위치입니다.
-			Hp:       mb.hp,                              // 현재 체력입니다.
-			MaxHp:    mb.maxHP,                           // 최대 체력입니다.
-			Radius:   mb.radius,                          // 몸 반경입니다.
-			IsAlive:  mb.alive,                           // 살아 있는지 나타냅니다.
-			IsFusing: fusing,                             // 드론 자폭 경고 또는 보스 광폭화 여부입니다.
+			MobId:          mb.id,                            // 몬스터 번호입니다.
+			Kind:           int32(mb.kind),                   // 종류입니다. (1=캡슐, 2=드론, 3=보스)
+			Position:       &Vector3{X: mb.x, Y: 0, Z: mb.z}, // 현재 위치입니다.
+			Hp:             mb.hp,                            // 현재 체력입니다.
+			MaxHp:          mb.maxHP,                         // 최대 체력입니다.
+			Radius:         mb.radius,                        // 몸 반경입니다.
+			IsAlive:        mb.alive,                         // 살아 있는지 나타냅니다.
+			IsFusing:       fusing,                           // 드론 자폭 경고 또는 보스 광폭화 여부입니다.
+			BossState:      bossState,                        // [19.1단계] 0=일반, 1=돌진 전조, 2=돌진 중입니다.
+			TargetPosition: targetPos,                        // [19.1단계] 돌진 도착 예정 좌표입니다.
+			StateEndTick:   stateEndTick,                     // [19.1단계] 현재 상태가 끝나는 서버 틱입니다.
 		})
 	}
 	zones := make([]*MeteorZone, 0, len(r.meteors)) // [14.5단계] 유성 장판 목록 상자입니다.
 	for _, mt := range r.meteors {                  // 예약된 유성을 모두 돌아봅니다.
 		zones = append(zones, &MeteorZone{
 			Position:    &Vector3{X: mt.x, Y: 0, Z: mt.z}, // 폭발 위치입니다.
-			Radius:      meteorRadius,                     // 폭발 반경입니다.
+			Radius:      mt.radius,                        // 폭발 반경입니다.
 			ExplodeTick: mt.at,                            // 폭발하는 방 전체 틱입니다. (server_tick 과 같은 기준)
 		})
 	}
@@ -987,7 +1053,7 @@ func (r *Room) SetInput(c *Client, inputX, inputZ float32, seq uint32) bool {
 	}
 	if len(m.inputQueue) >= maxInputQueue { // 줄이 가득 찼다면
 		if now.Sub(m.lastDropLog) >= time.Second { // 로그는 1초에 한 번만 남깁니다.
-			m.lastDropLog = now                                                          // 로그 시각을 기록합니다.
+			m.lastDropLog = now                                                  // 로그 시각을 기록합니다.
 			log.Printf("[안티치트] 플레이어 %d 의 입력 대기열이 가득 차서 새 입력을 버립니다.", c.playerID) // 기록을 남깁니다.
 		}
 		return false // 새 입력을 버립니다.
@@ -1088,15 +1154,17 @@ func (r *Room) SetAttack(c *Client, dirX, dirZ float64, auto bool) bool {
 		rz := dirX*sn + dirZ*cs                // 회전한 앞뒤 방향입니다.
 		r.nextProjID++                         // 새 투사체 번호를 만듭니다.
 		r.projectiles = append(r.projectiles, &projectile{
-			id:         r.nextProjID,    // 투사체 번호입니다.
-			ownerID:    m.playerID,      // 쏜 사람입니다.
-			x:          m.x,             // 발사자 위치에서 시작합니다.
-			z:          m.z,             // 앞뒤 위치입니다.
-			dx:         float32(rx),     // 날아갈 방향입니다.
-			dz:         float32(rz),     // 날아갈 방향입니다.
-			radius:     float32(radius), // 충돌 반경입니다.
-			damage:     float32(damage), // 피해량입니다.
-			pierceLeft: pierce,          // 관통 가능 횟수입니다.
+			id:         r.nextProjID,          // 투사체 번호입니다.
+			ownerID:    m.playerID,            // 쏜 사람입니다.
+			x:          m.x,                   // 발사자 위치에서 시작합니다.
+			z:          m.z,                   // 앞뒤 위치입니다.
+			dx:         float32(rx),           // 날아갈 방향입니다.
+			dz:         float32(rz),           // 날아갈 방향입니다.
+			step:       projectileStepPerTick, // 한 틱 이동 거리입니다.
+			maxRange:   projectileRange,       // 최대 사거리입니다.
+			radius:     float32(radius),       // 충돌 반경입니다.
+			damage:     float32(damage),       // 피해량입니다.
+			pierceLeft: pierce,                // 관통 가능 횟수입니다.
 		})
 	}
 	m.attackReadyTick = r.matchTick + m.attackCooldown(r.matchTick) // 다음 공격 가능 틱을 정합니다.
@@ -1144,7 +1212,7 @@ func (r *Room) SelectCard(c *Client, index int32) bool {
 	}
 	if len(m.pending) == 0 || index < 0 || int(index) >= len(m.pending) { // 대기 중인 선택지가 없거나 범위를 벗어났다면
 		log.Printf("[보안] 플레이어 %d 의 잘못된 카드 선택(인덱스 %d)을 무시합니다.", c.playerID, index) // 기록을 남깁니다.
-		return false                                                                    // 무시합니다.
+		return false                                                              // 무시합니다.
 	}
 	r.applyCardLocked(m, int(index)) // 선택한 카드를 적용합니다.
 	return false                     // 문제 없습니다.
@@ -1162,10 +1230,10 @@ func (r *Room) applyCardLocked(m *Member, choice int) {
 	if card == 9 && m.nextMeteorTick == 0 { // C10 을 처음 얻었다면
 		m.nextMeteorTick = r.matchTick + meteorInterval // 첫 발동 시각을 정합니다.
 	}
-	m.pending = nil // 대기 중인 선택지를 비웁니다.
-	r.dirty = true  // 방송하라고 표시합니다.
+	m.pending = nil                                                                                  // 대기 중인 선택지를 비웁니다.
+	r.dirty = true                                                                                   // 방송하라고 표시합니다.
 	log.Printf("[성장] 방 %d 플레이어 %d 카드 %s 선택 (레벨 %d)", r.id, m.playerID, cardIDs[card], m.cards[card]) // 기록을 남깁니다.
-	if m.levelUpQueue > 0 { // 선택 중에 쌓인 레벨업이 있다면
+	if m.levelUpQueue > 0 {                                                                          // 선택 중에 쌓인 레벨업이 있다면
 		m.levelUpQueue--        // 1회 차감하고
 		r.issueChoicesLocked(m) // 다음 카드 후보를 발급합니다.
 	}
@@ -1227,11 +1295,11 @@ func (r *Room) stepAutoPickLocked() {
 func (r *Room) addExpLocked(m *Member, amount int32) {
 	m.exp += amount          // 경험치를 더합니다.
 	for m.exp >= m.nextExp { // 필요 경험치를 넘었다면 (한 번에 여러 레벨도 가능)
-		m.exp -= m.nextExp                                    // 필요 경험치만큼 차감합니다.
-		m.level++                                             // 레벨을 올립니다.
-		m.nextExp = int32(float64(m.nextExp)*expGrowth + 0.5) // 다음 필요 경험치를 1.3배로 늘립니다.
+		m.exp -= m.nextExp                                                  // 필요 경험치만큼 차감합니다.
+		m.level++                                                           // 레벨을 올립니다.
+		m.nextExp = int32(float64(m.nextExp)*expGrowth + 0.5)               // 다음 필요 경험치를 1.3배로 늘립니다.
 		log.Printf("[성장] 방 %d 플레이어 %d 레벨 %d 달성", r.id, m.playerID, m.level) // 기록을 남깁니다.
-		if len(m.pending) == 0 { // 선택 대기 중이 아니라면
+		if len(m.pending) == 0 {                                            // 선택 대기 중이 아니라면
 			r.issueChoicesLocked(m) // 바로 카드 후보를 발급합니다.
 		} else {
 			m.levelUpQueue++ // 대기 중이면 줄에 세웁니다.
@@ -1247,10 +1315,10 @@ func (r *Room) dropGemsLocked(x, z float32, count int) {
 		rad := mrand.Float64() * 1.2         // 무작위 거리입니다. (최대 1.2m)
 		r.nextGemID++                        // 새 보석 번호를 만듭니다.
 		g := &gem{
-			id:  r.nextGemID,                                         // 보석 번호입니다.
+			id:  r.nextGemID,                                          // 보석 번호입니다.
 			x:   clampF32(x+float32(math.Cos(ang)*rad), mapLimitXF32), // 흩어진 좌우 위치입니다.
 			z:   clampF32(z+float32(math.Sin(ang)*rad), mapLimitZF32), // 앞뒤 위치입니다.
-			exp: gemExp,                                              // 경험치량(25)입니다.
+			exp: gemExp,                                               // 경험치량(25)입니다.
 		}
 		r.gems = append(r.gems, g) // 서버 메모리에 보석을 등록합니다.
 		data := marshalServerMessage(&ServerMessage{
@@ -1337,12 +1405,12 @@ func (r *Room) applyDamageLocked(target *Member, dmg float32, killerID int64) {
 		r.killRewardLocked(killerID, true) // 플레이어 처치 보상(C06, C08)을 줍니다.
 	}
 	if phaseForTick(r.matchTick) == 1 && target.respawnsLeft > 0 { // Phase 1 이고 부활 횟수가 남았다면
-		target.respawnsLeft--                                  // 부활 횟수를 줄입니다.
-		target.respawnAtTick = r.matchTick + respawnDelayTicks // 3초 뒤 부활을 예약합니다.
+		target.respawnsLeft--                                                  // 부활 횟수를 줄입니다.
+		target.respawnAtTick = r.matchTick + respawnDelayTicks                 // 3초 뒤 부활을 예약합니다.
 		log.Printf("[전투] 방 %d 플레이어 %d 사망 (3초 후 부활 예정)", r.id, target.playerID) // 기록을 남깁니다.
 	} else {
-		target.eliminated = true                  // 영구 탈락 처리합니다.
-		target.eliminatedAt = r.matchTimeLocked() // 탈락 시각을 기록합니다.
+		target.eliminated = true                                                                        // 영구 탈락 처리합니다.
+		target.eliminatedAt = r.matchTimeLocked()                                                       // 탈락 시각을 기록합니다.
 		log.Printf("[전투] 방 %d 플레이어 %d 영구 탈락 (생존 시간 %.1f초)", r.id, target.playerID, target.eliminatedAt) // 기록을 남깁니다.
 	}
 }
@@ -1385,8 +1453,11 @@ func (r *Room) killMobLocked(mb *mob, killerID int64) {
 		mb.respawnAt = r.matchTick + mobRespawnTicks // 20초 뒤 리스폰을 예약합니다.
 		r.killRewardLocked(killerID, false)          // 처치 보상은 C08 만 적용됩니다.
 	case mobBoss: // 아레나 워든이라면
-		r.dropGemsLocked(mb.x, mb.z, bossGems) // 보석 10개를 주변에 떨어뜨립니다.
-		r.killRewardLocked(killerID, true)     // 보스 처치 보상(C06, C08)을 줍니다.
+		mb.bossState = bossStateIdle            // 진행 중이던 돌진/전조 상태를 정리합니다.
+		mb.stateUntil = 0                       // 상태 종료 틱을 비웁니다.
+		mb.dashHit = nil                        // 돌진 피격 목록을 비웁니다.
+		r.dropGemsLocked(mb.x, mb.z, bossGems)  // 보석 10개를 주변에 떨어뜨립니다.
+		r.killRewardLocked(killerID, true)      // 보스 처치 보상(C06, C08)을 줍니다.
 		log.Printf("[보스] 방 %d 아레나 워든 처치", r.id) // 기록을 남깁니다.
 	}
 	r.dirty = true // 방송하라고 표시합니다.
@@ -1431,10 +1502,10 @@ type hitCand struct {
 func (r *Room) stepProjectilesLocked() {
 	alive := r.projectiles[:0]        // 살아남을 투사체를 모을 목록입니다.
 	for _, p := range r.projectiles { // 모든 투사체를 처리합니다.
-		oldX, oldZ := p.x, p.z              // 이동 전 위치를 기억합니다.
-		p.x += p.dx * projectileStepPerTick // 방향 × 0.9m 만큼 이동합니다.
-		p.z += p.dz * projectileStepPerTick // 앞뒤도 이동합니다.
-		p.traveled += projectileStepPerTick // 날아간 거리를 누적합니다.
+		oldX, oldZ := p.x, p.z // 이동 전 위치를 기억합니다.
+		p.x += p.dx * p.step   // 방향 × 틱당 이동 거리만큼 이동합니다.
+		p.z += p.dz * p.step   // 앞뒤도 이동합니다.
+		p.traveled += p.step   // 날아간 거리를 누적합니다.
 
 		absorbed := false             // 수호 구체에 막혔는지 나타냅니다.
 		for _, o := range r.members { // [C09] 모든 사람의 구체를 확인합니다.
@@ -1464,12 +1535,14 @@ func (r *Room) stepProjectilesLocked() {
 				cands = append(cands, hitCand{t: t, p: m, id: m.playerID}) // 후보에 넣습니다.
 			}
 		}
-		for _, mb := range r.mobs { // 몬스터 후보를 모읍니다.
-			if !mb.alive || p.hit[mb.id] { // 죽었거나 이미 맞힌 몬스터면
-				continue // 건너뜁니다.
-			}
-			if t, ok := segmentCircleHit(float64(oldX), float64(oldZ), float64(p.x), float64(p.z), float64(mb.x), float64(mb.z), float64(mb.radius)+float64(p.radius)); ok { // 닿았다면
-				cands = append(cands, hitCand{t: t, mb: mb, id: mb.id}) // 후보에 넣습니다.
+		if !p.hostile { // 플레이어 투사체만 몬스터를 맞힙니다.
+			for _, mb := range r.mobs { // 몬스터 후보를 모읍니다.
+				if !mb.alive || p.hit[mb.id] { // 죽었거나 이미 맞힌 몬스터면
+					continue // 건너뜁니다.
+				}
+				if t, ok := segmentCircleHit(float64(oldX), float64(oldZ), float64(p.x), float64(p.z), float64(mb.x), float64(mb.z), float64(mb.radius)+float64(p.radius)); ok { // 닿았다면
+					cands = append(cands, hitCand{t: t, mb: mb, id: mb.id}) // 후보에 넣습니다.
+				}
 			}
 		}
 		sort.Slice(cands, func(i, j int) bool { return cands[i].t < cands[j].t }) // 가까운(먼저 닿는) 순서로 정렬합니다.
@@ -1481,12 +1554,16 @@ func (r *Room) stepProjectilesLocked() {
 			}
 			p.hit[c.id] = true // 이 대상은 이미 맞혔다고 기록합니다. (중복 타격 방지)
 			if c.p != nil {    // 플레이어를 맞혔다면
-				r.applyDamageLocked(c.p, p.damage, p.ownerID) // 피해를 줍니다.
+				killerID := p.ownerID
+				if p.hostile {
+					killerID = 0
+				}
+				r.applyDamageLocked(c.p, p.damage, killerID) // 피해를 줍니다.
 			} else { // 몬스터를 맞혔다면
 				r.damageMobLocked(c.mb, p.damage, p.ownerID) // 피해를 줍니다.
 			}
 			if p.pierceLeft > 0 { // 관통 횟수가 제한되어 있다면
-				p.pierceLeft-- // 1 줄입니다.
+				p.pierceLeft--         // 1 줄입니다.
 				if p.pierceLeft == 0 { // 다 썼다면
 					destroyed = true // 소멸합니다.
 					break            // 더 맞히지 않습니다.
@@ -1496,7 +1573,7 @@ func (r *Room) stepProjectilesLocked() {
 		if destroyed { // 소멸했다면
 			continue // alive 에 넣지 않습니다.
 		}
-		if p.traveled >= projectileRange || absF32(p.x) > mapLimitXF32 || absF32(p.z) > mapLimitZF32 { // 사거리나 맵 경계에 닿았다면
+		if p.traveled >= p.maxRange || absF32(p.x) > mapLimitXF32 || absF32(p.z) > mapLimitZF32 { // 사거리나 맵 경계에 닿았다면
 			continue // 소멸합니다.
 		}
 		alive = append(alive, p) // 아직 날아가는 중이므로 살려 둡니다.
@@ -1571,9 +1648,10 @@ func (r *Room) stepSkillsLocked() {
 				}
 				r.meteors = append(r.meteors, &meteor{
 					x: tx, z: tz, // 폭발 위치입니다.
-					at:      r.tick + meteorDelay,     // [14.5단계] 방 전체 틱 기준으로 1.5초(30틱) 뒤에 터집니다.
-					ownerID: m.playerID,               // 발동한 사람입니다.
-					damage:  float32(c10Damage[l-1]),  // 폭발 피해입니다.
+					at:      r.tick + meteorDelay,    // [14.5단계] 방 전체 틱 기준으로 1.5초(30틱) 뒤에 터집니다.
+					ownerID: m.playerID,              // 발동한 사람입니다.
+					damage:  float32(c10Damage[l-1]), // 폭발 피해입니다.
+					radius:  meteorRadius,            // 폭발 반경입니다.
 				})
 			}
 			m.nextMeteorTick = r.matchTick + meteorInterval // 다음 발동은 5초 뒤입니다. (발동 간격은 매치 틱 기준입니다)
@@ -1585,8 +1663,19 @@ func (r *Room) stepSkillsLocked() {
 			remaining = append(remaining, mt) // 남깁니다.
 			continue                          // 다음으로 넘어갑니다.
 		}
-		ps, ms := r.enemiesInRangeLocked(mt.ownerID, float64(mt.x), float64(mt.z), meteorRadius) // 폭발 반경 안의 적을 모읍니다.
-		for _, p := range ps {                                                                   // 플레이어에게
+		if mt.hostile { // [19.1단계] 보스 유성은 플레이어에게만 피해를 줍니다.
+			for _, p := range r.members {
+				if p.isDead {
+					continue
+				}
+				if dist2D(float64(p.x), float64(p.z), float64(mt.x), float64(mt.z)) <= float64(mt.radius)+playerRadius {
+					r.applyDamageLocked(p, mt.damage, 0)
+				}
+			}
+			continue
+		}
+		ps, ms := r.enemiesInRangeLocked(mt.ownerID, float64(mt.x), float64(mt.z), float64(mt.radius)) // 폭발 반경 안의 적을 모읍니다.
+		for _, p := range ps {                                                                         // 플레이어에게
 			r.applyDamageLocked(p, mt.damage, mt.ownerID) // 광역 피해를 줍니다.
 		}
 		for _, mb := range ms { // 몬스터에게
@@ -1619,14 +1708,214 @@ func (r *Room) spawnMobsLocked() {
 	}
 }
 
+// 보스 이동·돌진 도착 좌표를 리시 반경(bossLeash) 및 맵 경계 안으로 클램프하는 함수입니다.
+func clampBossPoint(x, z float32) (float32, float32) {
+	d := math.Hypot(float64(x), float64(z))
+	if d > bossLeash {
+		scale := bossLeash / d
+		x = float32(float64(x) * scale)
+		z = float32(float64(z) * scale)
+	}
+	x = clampF32(x, mapLimitXF32-bossRadius)
+	z = clampF32(z, mapLimitZF32-bossRadius)
+	return x, z
+}
+
+// 플레이어를 (fromX, fromZ) 반대 방향으로 dist 만큼 밀어내고 맵 경계 안으로 클램프하는 함수입니다.
+func knockbackPlayer(p *Member, fromX, fromZ, fallbackDX, fallbackDZ, dist float32) {
+	dx := float64(p.x - fromX)
+	dz := float64(p.z - fromZ)
+	d := math.Hypot(dx, dz)
+	if d < 1e-6 {
+		dx, dz = float64(fallbackDX), float64(fallbackDZ)
+		d = math.Hypot(dx, dz)
+	}
+	if d < 1e-6 {
+		return
+	}
+	p.x = clampF32(p.x+float32(dx/d)*dist, mapLimitXF32)
+	p.z = clampF32(p.z+float32(dz/d)*dist, mapLimitZF32)
+}
+
+// 보스가 target 방향으로 부채꼴 레이저 탄막을 발사하는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
+func (r *Room) bossFireSpreadLocked(b *mob, target *Member, spreadCd uint32) {
+	n := bossSpreadCount
+	if b.enraged {
+		n = bossRageSpreadCount
+	}
+	b.nextSpread = r.matchTick + spreadCd
+	if len(r.projectiles)+n > maxProjectiles {
+		return
+	}
+	dx := float64(target.x - b.x)
+	dz := float64(target.z - b.z)
+	length := math.Hypot(dx, dz)
+	if length < 1e-6 {
+		return
+	}
+	dx /= length
+	dz /= length
+	step := float32(bossBulletSpeed * fixedDeltaTime)
+	for i := 0; i < n; i++ {
+		ang := -bossSpreadHalfAngle + 2*bossSpreadHalfAngle*float64(i)/float64(n-1)
+		cs, sn := math.Cos(ang), math.Sin(ang)
+		rx := dx*cs - dz*sn
+		rz := dx*sn + dz*cs
+		r.nextProjID++
+		r.projectiles = append(r.projectiles, &projectile{
+			id:         r.nextProjID,
+			ownerID:    b.id,
+			hostile:    true,
+			x:          b.x,
+			z:          b.z,
+			dx:         float32(rx),
+			dz:         float32(rz),
+			step:       step,
+			maxRange:   bossBulletRange,
+			radius:     bossBulletRadius,
+			damage:     bossBulletDamage,
+			pierceLeft: 1,
+		})
+	}
+	r.dirty = true
+}
+
+// 보스가 target 방향으로 돌진 전조 상태를 시작하는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
+func (r *Room) bossStartTelegraphLocked(b *mob, target *Member, dist float64, dashCd uint32) bool {
+	dx := float64(target.x - b.x)
+	dz := float64(target.z - b.z)
+	d := math.Hypot(dx, dz)
+	if d < 1e-6 {
+		return false
+	}
+	dashLen := dist + 2.0
+	if dashLen > bossDashMaxDist {
+		dashLen = bossDashMaxDist
+	}
+	tx, tz := clampBossPoint(b.x+float32(dx/d*dashLen), b.z+float32(dz/d*dashLen))
+	cdx, cdz := float64(tx-b.x), float64(tz-b.z)
+	cd := math.Hypot(cdx, cdz)
+	if cd < 1e-6 {
+		b.nextDash = r.matchTick + dashCd/4
+		return false
+	}
+	b.dashDirX = float32(cdx / cd)
+	b.dashDirZ = float32(cdz / cd)
+	b.dashTargetX = tx
+	b.dashTargetZ = tz
+	b.dashHit = nil
+	b.bossState = bossStateTelegraph
+	b.stateUntil = r.matchTick + bossTelegraphTicks
+	r.dirty = true
+	return true
+}
+
+// 보스 돌진 상태를 1틱 진행하고 경로상 플레이어에게 피해 및 넉백을 주는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
+func (r *Room) bossStepDashLocked(b *mob, dashCd uint32) {
+	oldX, oldZ := b.x, b.z
+	step := float32(bossDashSpeed * fixedDeltaTime)
+	moveToward(&b.x, &b.z, b.dashTargetX, b.dashTargetZ, step)
+	if b.dashHit == nil {
+		b.dashHit = map[int64]bool{}
+	}
+	for _, p := range r.members {
+		if p.isDead || b.dashHit[p.playerID] {
+			continue
+		}
+		if _, hit := segmentCircleHit(float64(oldX), float64(oldZ), float64(b.x), float64(b.z), float64(p.x), float64(p.z), bossRadius+playerRadius); hit {
+			b.dashHit[p.playerID] = true
+			r.applyDamageLocked(p, bossDashDamage, 0)
+			knockbackPlayer(p, b.x, b.z, b.dashDirX, b.dashDirZ, bossDashKnockback)
+		}
+	}
+	r.dirty = true
+	rem := dist2D(float64(b.x), float64(b.z), float64(b.dashTargetX), float64(b.dashTargetZ))
+	if rem < 1e-4 || r.matchTick >= b.stateUntil {
+		b.bossState = bossStateIdle
+		b.stateUntil = 0
+		b.nextDash = r.matchTick + dashCd
+		b.recoverUntil = r.matchTick + bossDashRecover
+		b.dashHit = nil
+	}
+}
+
+// 보스가 리시 반경 내 가장 가까운 플레이어 위치에 유성 낙하를 예약하는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
+func (r *Room) bossCastMeteorLocked(b *mob, meteorCd uint32) {
+	type candDist struct {
+		p *Member
+		d float64
+	}
+	var cands []candDist
+	for _, p := range r.members {
+		if p.isDead {
+			continue
+		}
+		if dist2D(float64(p.x), float64(p.z), 0, 0) > bossLeash {
+			continue
+		}
+		d := dist2D(float64(p.x), float64(p.z), float64(b.x), float64(b.z))
+		cands = append(cands, candDist{p: p, d: d})
+	}
+	if len(cands) == 0 {
+		return
+	}
+	sort.Slice(cands, func(i, j int) bool { return cands[i].d < cands[j].d })
+	count := bossMeteorCount
+	if b.enraged {
+		count = bossRageMeteorCount
+	}
+	if len(cands) < count {
+		count = len(cands)
+	}
+	for i := 0; i < count; i++ {
+		r.meteors = append(r.meteors, &meteor{
+			x:       cands[i].p.x,
+			z:       cands[i].p.z,
+			at:      r.tick + bossMeteorDelay,
+			ownerID: b.id,
+			damage:  bossMeteorDamage,
+			radius:  bossMeteorRadius,
+			hostile: true,
+		})
+	}
+	b.nextMeteor = r.matchTick + meteorCd
+	r.dirty = true
+}
+
 // 아레나 워든이 한 틱 동안 행동하는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
 func (r *Room) stepBossLocked(b *mob) {
-	speed := float32(bossSpeed) // 기본 속도입니다.
-	cd := uint32(bossSlamTicks) // 기본 강타 주기입니다.
-	if b.enraged {              // 광폭화 상태라면
-		speed = bossRageSpeed // 속도가 빨라집니다.
-		cd = bossRageTicks    // 강타 주기가 짧아집니다.
+	speed := float32(bossSpeed)         // 기본 속도입니다.
+	slamCd := uint32(bossSlamTicks)     // 기본 강타 주기입니다.
+	spreadCd := uint32(bossSpreadTicks) // 기본 탄막 주기입니다.
+	dashCd := uint32(bossDashTicks)     // 기본 돌진 주기입니다.
+	meteorCd := uint32(bossMeteorTicks) // 기본 유성 주기입니다.
+	if b.enraged {                      // 광폭화 상태라면
+		speed = bossRageSpeed          // 속도가 빨라집니다.
+		slamCd = bossRageTicks         // 강타 주기가 짧아집니다.
+		spreadCd = bossRageSpreadTicks // 탄막 주기가 짧아집니다.
+		dashCd = bossRageDashTicks     // 돌진 주기가 짧아집니다.
+		meteorCd = bossRageMeteorTicks // 유성 주기가 짧아집니다.
 	}
+
+	if b.bossState == bossStateDash { // 돌진 중이면 돌진 스텝만 실행합니다.
+		r.bossStepDashLocked(b, dashCd)
+		return
+	}
+	if b.bossState == bossStateTelegraph { // 돌진 전조 중이면 정지하고 타이머를 확인합니다.
+		if r.matchTick >= b.stateUntil {
+			d := dist2D(float64(b.x), float64(b.z), float64(b.dashTargetX), float64(b.dashTargetZ))
+			dashTicks := uint32(math.Ceil(d/(bossDashSpeed*fixedDeltaTime))) + 2
+			b.bossState = bossStateDash
+			b.stateUntil = r.matchTick + dashTicks
+			b.dashHit = nil
+			r.dirty = true
+		}
+		return
+	}
+	if r.matchTick < b.recoverUntil { // 돌진 종료 후 경직 중이면 대기합니다.
+		return
+	}
+
 	step := speed * fixedDeltaTime // 한 틱에 움직일 거리입니다.
 
 	var target *Member            // 추격할 대상입니다.
@@ -1648,14 +1937,8 @@ func (r *Room) stepBossLocked(b *mob) {
 		moveToward(&b.x, &b.z, 0, 0, step) // 중앙 (0, 0) 으로 복귀합니다.
 		return                             // 끝냅니다.
 	}
-	if best > bossReach+0.01 { // 아직 공격 거리 밖이라면
-		move := step                        // 이동할 거리입니다.
-		if float64(move) > best-bossReach { // 한 걸음에 공격 거리 안으로 들어온다면
-			move = float32(best - bossReach) // 공격 거리에서 멈추도록 줄입니다.
-		}
-		moveToward(&b.x, &b.z, target.x, target.z, move)                                // 대상 쪽으로 이동합니다.
-		best = dist2D(float64(target.x), float64(target.z), float64(b.x), float64(b.z)) // 이동 후 거리를 다시 계산합니다.
-	}
+
+	// 우선순위: 강타 -> 돌진 전조 -> 유성 낙하 -> 부채꼴 탄막
 	if best <= bossReach+0.01 && r.matchTick >= b.nextAtk { // 공격 거리에 있고 쿨타임이 끝났다면
 		for _, p := range r.members { // [근접 강타] 모든 사람을 살펴봅니다.
 			if p.isDead { // 죽은 사람은 제외합니다.
@@ -1665,7 +1948,23 @@ func (r *Room) stepBossLocked(b *mob) {
 				r.applyDamageLocked(p, bossSlamDamage, 0) // 피해 30 을 줍니다. (처치 주체는 없음)
 			}
 		}
-		b.nextAtk = r.matchTick + cd // 다음 강타 가능 틱을 정합니다.
+		b.nextAtk = r.matchTick + slamCd // 다음 강타 가능 틱을 정합니다.
+	} else if best >= bossDashMinDist && r.matchTick >= b.nextDash {
+		if r.bossStartTelegraphLocked(b, target, best, dashCd) {
+			return
+		}
+	} else if r.matchTick >= b.nextMeteor {
+		r.bossCastMeteorLocked(b, meteorCd)
+	} else if best >= bossReach && best <= bossLeash && r.matchTick >= b.nextSpread {
+		r.bossFireSpreadLocked(b, target, spreadCd)
+	}
+
+	if best > bossReach+0.01 { // 아직 공격 거리 밖이라면
+		move := step                        // 이동할 거리입니다.
+		if float64(move) > best-bossReach { // 한 걸음에 공격 거리 안으로 들어온다면
+			move = float32(best - bossReach) // 공격 거리에서 멈추도록 줄입니다.
+		}
+		moveToward(&b.x, &b.z, target.x, target.z, move) // 대상 쪽으로 이동합니다.
 	}
 }
 
@@ -1715,9 +2014,13 @@ func (r *Room) stepDroneLocked(d *mob) {
 // 몬스터 전체를 한 틱 진행시키는 함수입니다. (리스폰, 보스 소환, AI) (방 열쇠를 쥔 상태에서 호출)
 func (r *Room) stepMobsLocked() {
 	if !r.bossSpawned && r.matchTick >= phase1EndTick { // 1:00 이 되었는데 아직 보스가 없다면
-		r.bossSpawned = true                                                       // 소환했다고 표시합니다.
-		r.mobs = append(r.mobs, r.newMobLocked(mobBoss, 0, 0, bossHP, bossRadius)) // 맵 중앙 (0, 0) 에 보스를 소환합니다.
-		log.Printf("[보스] 방 %d 아레나 워든 등장!", r.id)                               // 기록을 남깁니다.
+		r.bossSpawned = true // 소환했다고 표시합니다.
+		boss := r.newMobLocked(mobBoss, 0, 0, bossHP, bossRadius)
+		boss.nextSpread = r.matchTick + bossInitSpreadDelay
+		boss.nextDash = r.matchTick + bossInitDashDelay
+		boss.nextMeteor = r.matchTick + bossInitMeteorDelay
+		r.mobs = append(r.mobs, boss)            // 맵 중앙 (0, 0) 에 보스를 소환합니다.
+		log.Printf("[보스] 방 %d 아레나 워든 등장!", r.id) // 기록을 남깁니다.
 	}
 	for _, mb := range r.mobs { // 모든 몬스터를 살펴봅니다.
 		if !mb.alive { // 죽은 몬스터라면
@@ -1758,8 +2061,8 @@ func (r *Room) stepPlayersLocked() {
 		canMove := !m.isDead && !r.ended         // 살아 있고 매치가 안 끝났을 때만 움직일 수 있습니다.
 		if canMove && (in.x != 0 || in.z != 0) { // 움직일 수 있고 방향이 있다면
 			step := moveStepPerTick * m.moveMult(r.matchTick) // 이번 틱 이동량입니다. (기본 0.25m × 속도 배율)
-			m.x = clampF32(m.x+in.x*step, mapLimitXF32)        // 좌우 위치를 갱신합니다.
-			m.z = clampF32(m.z+in.z*step, mapLimitZF32)        // 앞뒤 위치를 갱신합니다.
+			m.x = clampF32(m.x+in.x*step, mapLimitXF32)       // 좌우 위치를 갱신합니다.
+			m.z = clampF32(m.z+in.z*step, mapLimitZF32)       // 앞뒤 위치를 갱신합니다.
 		}
 		m.processedSeq = in.seq // 위치를 바꾼 순간에 "여기까지 처리했다"는 번호를 같이 기록합니다.
 		r.dirty = true          // 방송하라고 표시합니다.
@@ -1806,9 +2109,9 @@ func (r *Room) pickRespawnLocked() (float32, float32) {
 func (r *Room) stepRespawnLocked() {
 	for _, m := range r.members { // 모든 사람을 검사합니다.
 		if m.isDead && !m.eliminated && r.matchTick >= m.respawnAtTick { // 죽었고 탈락이 아니며 부활 시각이 되었다면
-			m.x, m.z = r.pickRespawnLocked() // 부활 위치를 골라 옮깁니다.
-			m.hp = playerMaxHP               // 체력을 100% 로 채웁니다.
-			m.isDead = false                 // 되살아납니다.
+			m.x, m.z = r.pickRespawnLocked()                     // 부활 위치를 골라 옮깁니다.
+			m.hp = playerMaxHP                                   // 체력을 100% 로 채웁니다.
+			m.isDead = false                                     // 되살아납니다.
 			log.Printf("[전투] 방 %d 플레이어 %d 부활", r.id, m.playerID) // 기록을 남깁니다.
 		}
 	}
@@ -1841,12 +2144,12 @@ func (r *Room) startMatchLocked() {
 		m.x = spawnPoints[m.spawnIndex][0] // 자기 스폰 포인트로 옮깁니다.
 		m.z = spawnPoints[m.spawnIndex][1] // 앞뒤 위치도 옮깁니다.
 	}
-	r.projectiles = r.projectiles[:0] // 투사체를 비웁니다.
-	r.gems = r.gems[:0]               // 보석을 비웁니다.
-	r.meteors = r.meteors[:0]         // 유성 예약을 비웁니다.
-	r.bossSpawned = false             // 보스를 아직 소환하지 않은 상태로 합니다.
-	r.spawnMobsLocked()               // 상자 10개와 드론 6개를 배치합니다.
-	r.dirty = true                    // 방송하라고 표시합니다.
+	r.projectiles = r.projectiles[:0]                          // 투사체를 비웁니다.
+	r.gems = r.gems[:0]                                        // 보석을 비웁니다.
+	r.meteors = r.meteors[:0]                                  // 유성 예약을 비웁니다.
+	r.bossSpawned = false                                      // 보스를 아직 소환하지 않은 상태로 합니다.
+	r.spawnMobsLocked()                                        // 상자 10개와 드론 6개를 배치합니다.
+	r.dirty = true                                             // 방송하라고 표시합니다.
 	log.Printf("[매치] 방 %d 매치 시작! (%d명)", r.id, r.startPlayers) // 기록을 남깁니다.
 }
 
@@ -1906,7 +2209,7 @@ func (r *Room) checkMatchEndLocked() {
 	if end != nil { // 포장에 성공했다면
 		r.broadcastLocked(end, 0) // 매치 종료를 알립니다.
 	}
-	r.ended = true // 매치 종료 표시를 켭니다.
+	r.ended = true                                                     // 매치 종료 표시를 켭니다.
 	log.Printf("[매치] 방 %d 종료! 우승자=%d, 시간 종료=%v", r.id, winner, timeUp) // 기록을 남깁니다.
 }
 
@@ -1968,7 +2271,7 @@ func (r *Room) run() {
 			}
 			if !now.Before(next) { // 상한까지 처리했는데도 마감이 지나 있다면
 				log.Printf("[경고] 방 %d 의 서버 틱이 많이 밀려 따라잡기를 포기하고 기준 시각을 초기화합니다. (밀림 %v)", r.id, now.Sub(next)) // 기록을 남깁니다.
-				next = now.Add(tickInterval)                                                                                        // 기준 시각을 리셋합니다.
+				next = now.Add(tickInterval)                                                                 // 기준 시각을 리셋합니다.
 			}
 			if r.dirty { // 칠판이 바뀌었다면
 				r.dirty = false            // 표시를 끕니다.
@@ -2007,13 +2310,13 @@ func (rm *RoomManager) Join(c *Client) (*Room, bool) {
 				m.graceTimer.Stop() // 멈춥니다.
 				m.graceTimer = nil  // 기록을 지웁니다.
 			}
-			m.client = c                    // 새 연결을 이 자리에 다시 연결합니다.
-			m.inputQueue = m.inputQueue[:0] // 옛 입력 줄을 비웁니다.
-			m.receivedSeq = 0               // 입력 번호를 처음부터 다시 셉니다.
-			m.processedSeq = 0              // 처리된 번호도 초기화합니다.
-			m.windowStart = time.Now()      // 패킷 빈도 측정을 새로 시작합니다.
-			m.windowCount = 0               // 패킷 수를 0 으로 되돌립니다.
-			room.dirty = true               // 방송하라고 표시합니다.
+			m.client = c                                    // 새 연결을 이 자리에 다시 연결합니다.
+			m.inputQueue = m.inputQueue[:0]                 // 옛 입력 줄을 비웁니다.
+			m.receivedSeq = 0                               // 입력 번호를 처음부터 다시 셉니다.
+			m.processedSeq = 0                              // 처리된 번호도 초기화합니다.
+			m.windowStart = time.Now()                      // 패킷 빈도 측정을 새로 시작합니다.
+			m.windowCount = 0                               // 패킷 수를 0 으로 되돌립니다.
+			room.dirty = true                               // 방송하라고 표시합니다.
 			if snap := room.snapshotLocked(); snap != nil { // 최신 칠판 사진을 보냅니다.
 				c.Enqueue(snap) // 우편함에 넣습니다.
 			}
@@ -2047,9 +2350,9 @@ func (rm *RoomManager) Join(c *Client) (*Room, bool) {
 		target = &Room{
 			id: rm.nextRoomID, members: map[int64]*Member{}, stop: make(chan struct{}), // 번호, 빈 칠판, 중지 통로입니다.
 		}
-		rm.nextRoomID++                     // 다음 방 번호를 올립니다.
-		rm.rooms = append(rm.rooms, target) // 방 목록에 추가합니다.
-		go target.run()                     // 이 방 전용 고정 틱 고루틴을 시작합니다.
+		rm.nextRoomID++                             // 다음 방 번호를 올립니다.
+		rm.rooms = append(rm.rooms, target)         // 방 목록에 추가합니다.
+		go target.run()                             // 이 방 전용 고정 틱 고루틴을 시작합니다.
 		log.Printf("방 %d 가 새로 만들어졌습니다.", target.id) // 기록을 남깁니다.
 	}
 
@@ -2105,9 +2408,9 @@ func (rm *RoomManager) Detach(room *Room, c *Client) {
 	if !ok || m.client != c {         // 기록이 없거나 이미 새 연결로 교체되었다면
 		return // 할 일이 없습니다.
 	}
-	m.client = nil                  // 접속자 칸을 비웁니다. (기록과 마지막 위치는 남깁니다)
-	m.inputQueue = m.inputQueue[:0] // 처리 대기 입력을 버립니다.
-	playerID := c.playerID          // 타이머 안에서 쓸 번호를 복사해 둡니다.
+	m.client = nil                                        // 접속자 칸을 비웁니다. (기록과 마지막 위치는 남깁니다)
+	m.inputQueue = m.inputQueue[:0]                       // 처리 대기 입력을 버립니다.
+	playerID := c.playerID                                // 타이머 안에서 쓸 번호를 복사해 둡니다.
 	m.graceTimer = time.AfterFunc(graceDuration, func() { // 15초 뒤 실행될 타이머를 시작합니다.
 		rm.expire(room, playerID, m) // 안 돌아오면 완전히 퇴장시킵니다.
 	})
@@ -2116,15 +2419,15 @@ func (rm *RoomManager) Detach(room *Room, c *Client) {
 
 // 유예 시간이 끝났을 때 타이머가 호출하는 함수입니다. 아직도 돌아오지 않았다면 완전히 퇴장시킵니다.
 func (rm *RoomManager) expire(room *Room, playerID int64, m *Member) {
-	rm.mu.Lock()           // 관리자 열쇠를 먼저 잠급니다.
-	defer rm.mu.Unlock()   // 함수가 끝나면 풉니다.
-	room.mu.Lock()         // 그다음 방 열쇠를 잠급니다.
-	defer room.mu.Unlock() // 함수가 끝나면 풉니다.
+	rm.mu.Lock()                                        // 관리자 열쇠를 먼저 잠급니다.
+	defer rm.mu.Unlock()                                // 함수가 끝나면 풉니다.
+	room.mu.Lock()                                      // 그다음 방 열쇠를 잠급니다.
+	defer room.mu.Unlock()                              // 함수가 끝나면 풉니다.
 	if room.members[playerID] != m || m.client != nil { // 기록이 바뀌었거나 이미 재접속했다면
 		return // 아무것도 하지 않습니다.
 	}
 	log.Printf("플레이어 %d 가 유예 시간 안에 돌아오지 않아 방 %d 에서 퇴장 처리합니다.", playerID, room.id) // 기록을 남깁니다.
-	rm.removeLocked(room, playerID)                                                  // 완전히 퇴장시킵니다.
+	rm.removeLocked(room, playerID)                                               // 완전히 퇴장시킵니다.
 }
 
 // 연결이 정상적으로 닫혔을 때 또는 도배로 쫓겨날 때 유예 없이 즉시 퇴장시키는 함수입니다.
@@ -2138,7 +2441,7 @@ func (rm *RoomManager) LeaveNow(room *Room, c *Client) {
 		return // 할 일이 없습니다.
 	}
 	log.Printf("플레이어 %d 가 방 %d 에서 즉시 퇴장합니다.", c.playerID, room.id) // 기록을 남깁니다.
-	rm.removeLocked(room, c.playerID)                                  // 즉시 퇴장시킵니다.
+	rm.removeLocked(room, c.playerID)                              // 즉시 퇴장시킵니다.
 }
 
 // 플레이어를 방에서 완전히 지우는 내부 함수입니다. (관리자 열쇠와 방 열쇠를 모두 쥔 상태에서만 호출)
@@ -2163,9 +2466,9 @@ func (rm *RoomManager) removeLocked(room *Room, playerID int64) {
 				remaining = append(remaining, r) // 남깁니다.
 			}
 		}
-		rm.rooms = remaining // 새 목록으로 교체합니다.
-		room.closed = true   // 닫힘 표시를 켭니다.
-		close(room.stop)     // 틱 고루틴에게 "그만해"라고 알립니다.
+		rm.rooms = remaining                       // 새 목록으로 교체합니다.
+		room.closed = true                         // 닫힘 표시를 켭니다.
+		close(room.stop)                           // 틱 고루틴에게 "그만해"라고 알립니다.
 		log.Printf("방 %d 가 비어서 삭제되었습니다.", room.id) // 기록을 남깁니다.
 	}
 }
@@ -2219,7 +2522,7 @@ var upgrader = websocket.Upgrader{
 func extractToken(r *http.Request) string {
 	header := strings.TrimSpace(r.Header.Get("Authorization")) // 헤더 값을 꺼냅니다.
 	if header != "" {                                          // 헤더가 있다면
-		const prefix = "bearer "                                                  // "Bearer " 로 시작해야 합니다.
+		const prefix = "bearer "                                                          // "Bearer " 로 시작해야 합니다.
 		if len(header) > len(prefix) && strings.EqualFold(header[:len(prefix)], prefix) { // 형식이 맞다면
 			return strings.TrimSpace(header[len(prefix):]) // 토큰 부분만 돌려줍니다.
 		}
@@ -2245,14 +2548,14 @@ func homeHandler(w http.ResponseWriter, r *http.Request) {
 func loginHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost { // POST 가 아니라면
 		http.Error(w, "POST 방식만 사용할 수 있습니다", http.StatusMethodNotAllowed) // 거절합니다.
-		return                                                              // 끝냅니다.
+		return                                                            // 끝냅니다.
 	}
 	ip := getClientIP(r)         // [보안] 진짜 접속자 IP 를 알아냅니다.
 	if !loginLimiter.Allow(ip) { // [보안] 허용량을 넘었다면
-		log.Printf("[보안] 로그인 요청 횟수 초과로 차단합니다: IP=%s", ip)                 // 차단 기록을 남깁니다.
-		w.Header().Set("Retry-After", "1")                                     // "1초 뒤에 다시 시도하세요"라고 알립니다.
+		log.Printf("[보안] 로그인 요청 횟수 초과로 차단합니다: IP=%s", ip)                       // 차단 기록을 남깁니다.
+		w.Header().Set("Retry-After", "1")                                      // "1초 뒤에 다시 시도하세요"라고 알립니다.
 		http.Error(w, "요청이 너무 많습니다. 잠시 후 다시 시도하세요", http.StatusTooManyRequests) // 429 를 돌려줍니다.
-		return                                                                 // DB 를 건드리지 않고 끝냅니다.
+		return                                                                  // DB 를 건드리지 않고 끝냅니다.
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20)) // 최대 1MB까지만 읽습니다.
 	if err != nil {                                        // 읽기에 실패했다면
@@ -2262,14 +2565,14 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 	req := &LoginRequest{}                             // 빈 로그인 요청 양식입니다.
 	if err := proto.Unmarshal(body, req); err != nil { // 개봉에 실패했다면
 		http.Error(w, "패킷 형식이 올바르지 않습니다", http.StatusBadRequest) // 거절합니다.
-		return                                                  // 끝냅니다.
+		return                                                   // 끝냅니다.
 	}
 	res := &LoginResponse{} // 돌려줄 로그인 응답 양식입니다.
 	if req.DeviceId == "" { // 기기 ID 가 비어 있다면
-		res.Success = false                    // 실패로 표시합니다.
+		res.Success = false              // 실패로 표시합니다.
 		res.Message = "디바이스 ID가 비어 있습니다" // 이유를 적습니다.
 	} else if len(req.DeviceId) > maxDeviceIDLength { // 기기 ID 가 너무 길다면
-		res.Success = false                   // 실패로 표시합니다.
+		res.Success = false             // 실패로 표시합니다.
 		res.Message = "디바이스 ID가 너무 깁니다" // 이유를 적습니다.
 	} else {
 		ctx, cancel := context.WithTimeout(r.Context(), dbTimeout) // DB 작업 제한시간을 정합니다.
@@ -2278,18 +2581,18 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		if dbErr != nil {                                          // 실패했다면
 			log.Println("[DB] 유저 조회/가입 실패:", dbErr)                                   // 이유를 기록합니다.
 			http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable) // 503 을 돌려줍니다.
-			return                                                                  // 끝냅니다.
+			return                                                                    // 끝냅니다.
 		}
 		token, tokenErr := issueToken(ctx, playerID) // [Redis] 새 토큰을 발급합니다.
 		if tokenErr != nil {                         // 실패했다면
 			log.Println("[Redis] 토큰 발급 실패:", tokenErr)                                // 이유를 기록합니다.
 			http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable) // 503 을 돌려줍니다.
-			return                                                                  // 끝냅니다.
+			return                                                                    // 끝냅니다.
 		}
-		res.Success = true       // 성공으로 표시합니다.
-		res.PlayerId = playerID  // 플레이어 번호를 담습니다.
-		res.SessionToken = token // 세션 토큰을 담습니다.
-		res.Message = "로그인 성공"  // 안내 문구입니다.
+		res.Success = true                                                                           // 성공으로 표시합니다.
+		res.PlayerId = playerID                                                                      // 플레이어 번호를 담습니다.
+		res.SessionToken = token                                                                     // 세션 토큰을 담습니다.
+		res.Message = "로그인 성공"                                                                       // 안내 문구입니다.
 		log.Printf("로그인: IP=%s, 기기=%s, 플레이어번호=%d, 토큰 유효시간=%v", ip, req.DeviceId, playerID, tokenTTL) // 기록을 남깁니다. (토큰은 기록하지 않습니다)
 	}
 	out, err := proto.Marshal(res) // 응답을 포장합니다.
@@ -2310,7 +2613,7 @@ func handleMoveInput(room *Room, client *Client, in *PlayerInput) bool {
 	inputZ := float64(in.GetInputZ())                   // 앞뒤 입력값입니다.
 	if !isValidInput(inputX) || !isValidInput(inputZ) { // 비정상 값이라면
 		log.Printf("플레이어 %d 의 비정상 입력을 버립니다.", client.playerID) // 기록을 남깁니다.
-		return false                                            // 버립니다.
+		return false                                           // 버립니다.
 	}
 	return room.SetInput(client, float32(inputX), float32(inputZ), in.GetSequenceId()) // 방의 입력 줄에 세웁니다.
 }
@@ -2321,26 +2624,26 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 	token := extractToken(r) // [보안] 요청에서 토큰을 꺼냅니다.
 	if token == "" {         // 토큰이 없다면
 		http.Error(w, "세션 토큰이 필요합니다", http.StatusUnauthorized) // 401 로 차단합니다.
-		log.Println("웹소켓 차단: 토큰 없음 IP=" + ip)                   // 기록을 남깁니다.
-		return                                                    // 끝냅니다.
+		log.Println("웹소켓 차단: 토큰 없음 IP=" + ip)                  // 기록을 남깁니다.
+		return                                                 // 끝냅니다.
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), dbTimeout) // Redis 조회 제한시간을 정합니다.
 	playerID, valid, err := validateToken(ctx, token)          // [보안] 토큰을 조회합니다.
 	cancel()                                                   // 정리합니다.
 	if err != nil {                                            // Redis 에 문제가 있다면
-		log.Println("[Redis] 토큰 조회 실패:", err)                                    // 이유를 기록합니다.
+		log.Println("[Redis] 토큰 조회 실패:", err)                                     // 이유를 기록합니다.
 		http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable) // 503 을 돌려줍니다.
-		return                                                                  // 끝냅니다.
+		return                                                                    // 끝냅니다.
 	}
 	if !valid { // 없거나 만료된 토큰이라면
 		http.Error(w, "유효하지 않거나 만료된 세션 토큰입니다", http.StatusUnauthorized) // 401 로 차단합니다.
-		log.Println("웹소켓 차단: 잘못되었거나 만료된 토큰 IP=" + ip)                    // 기록을 남깁니다.
-		return                                                             // 끝냅니다.
+		log.Println("웹소켓 차단: 잘못되었거나 만료된 토큰 IP=" + ip)                   // 기록을 남깁니다.
+		return                                                          // 끝냅니다.
 	}
 	conn, err := upgrader.Upgrade(w, r, nil) // 일반 HTTP 연결을 WebSocket 으로 바꿉니다.
 	if err != nil {                          // 실패했다면
 		log.Println("WebSocket 연결 실패:", err) // 이유를 기록합니다.
-		return                                 // 끝냅니다.
+		return                               // 끝냅니다.
 	}
 	conn.SetReadLimit(maxPacketSize)               // 받을 수 있는 패킷 최대 크기를 제한합니다.
 	conn.SetReadDeadline(time.Now().Add(pongWait)) // "pongWait 안에 소식이 없으면 죽은 연결"이라는 기한입니다.
@@ -2353,7 +2656,7 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 
 	activeMutex.Lock()                                  // 접속자 명단 열쇠를 잠급니다.
 	if old, exists := activeClients[playerID]; exists { // 같은 플레이어가 이미 연결 중이라면
-		old.Close() // 이전 연결을 끊습니다.
+		old.Close()                                             // 이전 연결을 끊습니다.
 		log.Printf("플레이어 %d 의 이전 연결을 종료합니다 (중복 접속).", playerID) // 기록을 남깁니다.
 	}
 	activeClients[playerID] = client // 새 연결을 등록합니다.
@@ -2371,8 +2674,8 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		if activeClients[playerID] == client { // 명단의 연결이 나 자신일 때만
 			delete(activeClients, playerID) // 지웁니다.
 		}
-		activeMutex.Unlock() // 열쇠를 풉니다.
-		client.Close()       // 연결을 닫습니다.
+		activeMutex.Unlock()                  // 열쇠를 풉니다.
+		client.Close()                        // 연결을 닫습니다.
 		log.Printf("플레이어 %d 연결 종료", playerID) // 기록을 남깁니다.
 	}()
 
@@ -2388,8 +2691,8 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		if msgType != websocket.BinaryMessage {        // 바이너리가 아니라면
 			continue // 무시합니다.
 		}
-		kick := false                                                           // 이 패킷 때문에 접속을 끊어야 하는지 나타냅니다.
-		cm := &ClientMessage{}                                                  // [이중 파싱 1단계] 새 포장지로 개봉을 시도합니다.
+		kick := false                                                          // 이 패킷 때문에 접속을 끊어야 하는지 나타냅니다.
+		cm := &ClientMessage{}                                                 // [이중 파싱 1단계] 새 포장지로 개봉을 시도합니다.
 		if err := proto.Unmarshal(data, cm); err == nil && cm.Payload != nil { // 성공했고 내용이 들어 있다면
 			switch p := cm.Payload.(type) { // 종류에 따라 처리합니다.
 			case *ClientMessage_Input: // 이동 입력이라면
@@ -2409,14 +2712,14 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 			legacy := &PlayerInput{}                              // 구버전 입력 양식을 준비합니다.
 			if err := proto.Unmarshal(data, legacy); err != nil { // 이것도 실패하면
 				log.Println("패킷 형식 오류:", err) // 기록합니다.
-				continue                       // 버립니다.
+				continue                      // 버립니다.
 			}
 			kick = handleMoveInput(room, client, legacy) // 구버전 이동 입력으로 처리합니다.
 		}
 		if kick { // 도배로 내보내야 한다면
 			log.Printf("[안티치트] 플레이어 %d 를 패킷 도배로 퇴장시킵니다. (IP=%s)", playerID, ip) // 기록을 남깁니다.
-			roomManager.LeaveNow(room, client)                                        // 즉시 퇴장시킵니다.
-			return                                                                    // 함수를 끝냅니다.
+			roomManager.LeaveNow(room, client)                                  // 즉시 퇴장시킵니다.
+			return                                                              // 함수를 끝냅니다.
 		}
 	}
 }
