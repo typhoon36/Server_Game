@@ -576,7 +576,9 @@ func (c *Client) Enqueue(data []byte) {
 func (c *Client) Close() {
 	c.closeOnce.Do(func() { // 딱 한 번만 실행합니다.
 		close(c.done)  // 종료 신호를 보냅니다.
-		c.conn.Close() // 실제 연결을 닫습니다.
+		if c.conn != nil {
+			c.conn.Close() // 실제 연결을 닫습니다.
+		}
 	})
 }
 
@@ -728,15 +730,16 @@ type Room struct {
 	nextMobID   int64         // 다음 몬스터 번호입니다.
 	bossSpawned bool          // 보스를 이미 소환했는지 나타냅니다.
 
-	started        bool   // 매치가 시작되었는지 나타냅니다.
-	ended          bool   // 매치가 끝났는지 나타냅니다.
-	matchTick      uint32 // 매치 시작 후 흐른 틱 수입니다.
-	lobbyTicks     uint32 // 최소 인원이 모인 뒤 흐른 대기 틱 수입니다.
-	startPlayers   int    // 매치 시작 시점의 인원 수입니다.
-	endTicks       uint32 // 매치 종료 후 흐른 틱 수입니다.
-	closeRequested bool   // 종료 후 방을 닫아야 한다는 표시입니다.
-	closing        bool   // 방 닫기 작업을 이미 시작했는지 나타냅니다.
-	closed         bool   // stop 통로를 이미 닫았는지 나타냅니다.
+	started        bool         // 매치가 시작되었는지 나타냅니다.
+	ended          bool         // 매치가 끝났는지 나타냅니다.
+	matchTick      uint32       // 매치 시작 후 흐른 틱 수입니다.
+	lobbyTicks     uint32       // 최소 인원이 모인 뒤 흐른 대기 틱 수입니다.
+	startPlayers   int          // 매치 시작 시점의 인원 수입니다.
+	departed       []*RankEntry // 매치 진행 중 이탈한 플레이어의 생존 시간·킬 기록입니다. (순위표 누락 방지)
+	endTicks       uint32       // 매치 종료 후 흐른 틱 수입니다.
+	closeRequested bool         // 종료 후 방을 닫아야 한다는 표시입니다.
+	closing        bool         // 방 닫기 작업을 이미 시작했는지 나타냅니다.
+	closed         bool         // stop 통로를 이미 닫았는지 나타냅니다.
 }
 
 // 방들을 관리하는 관리자(Room Manager) 양식입니다.
@@ -1014,6 +1017,17 @@ func (r *Room) Count() int {
 	return len(r.members) // 현재 인원 수를 돌려줍니다.
 }
 
+// 현재 웹소켓이 실제로 연결되어 있는 접속자 수를 돌려주는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
+func (r *Room) connectedCountLocked() int {
+	n := 0
+	for _, m := range r.members {
+		if m.client != nil {
+			n++
+		}
+	}
+	return n
+}
+
 // [안티치트] 패킷 빈도를 세는 함수입니다. 돌려주는 값: (접속을 끊어야 하는가, 이 패킷을 버려야 하는가)
 func (m *Member) packetFlood(now time.Time) (bool, bool) {
 	if now.Sub(m.windowStart) >= time.Second { // 1초가 지났다면
@@ -1207,7 +1221,7 @@ func (r *Room) SelectCard(c *Client, index int32) bool {
 	if drop { // 허용량 초과라면
 		return false // 버립니다.
 	}
-	if !r.started || r.ended { // 매치 중이 아니라면
+	if !r.started || r.ended || m.isDead || m.eliminated { // 매치 중이 아니거나 사망·탈락 상태라면
 		return false // 무시합니다.
 	}
 	if len(m.pending) == 0 || index < 0 || int(index) >= len(m.pending) { // 대기 중인 선택지가 없거나 범위를 벗어났다면
@@ -1283,6 +1297,14 @@ func (r *Room) sendChoicesLocked(m *Member) {
 // 선택 제한시간이 지난 사람의 0번 카드를 자동 선택하는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
 func (r *Room) stepAutoPickLocked() {
 	for _, m := range r.members { // 모든 사람을 살펴봅니다.
+		if m.eliminated { // 영구 탈락자는 대기 중인 선택지를 모두 정리합니다.
+			m.pending = nil
+			m.levelUpQueue = 0
+			continue
+		}
+		if m.isDead { // Phase 1 부활 대기 중에는 자동 선택 타이머를 일시 유예하고 부활 시 다시 띄워 줍니다.
+			continue
+		}
 		if len(m.pending) > 0 && r.matchTick >= m.pendingUntil { // 선택 대기 중이고 시간이 지났다면
 			r.applyCardLocked(m, 0) // 0번 카드를 자동 선택합니다.
 		}
@@ -1411,6 +1433,8 @@ func (r *Room) applyDamageLocked(target *Member, dmg float32, killerID int64) {
 	} else {
 		target.eliminated = true                                                                        // 영구 탈락 처리합니다.
 		target.eliminatedAt = r.matchTimeLocked()                                                       // 탈락 시각을 기록합니다.
+		target.pending = nil                                                                            // 영구 탈락 시 대기 중인 레벨업 카드 선택을 정리합니다.
+		target.levelUpQueue = 0                                                                         // 쌓인 레벨업 대기열도 함께 비웁니다.
 		log.Printf("[전투] 방 %d 플레이어 %d 영구 탈락 (생존 시간 %.1f초)", r.id, target.playerID, target.eliminatedAt) // 기록을 남깁니다.
 	}
 }
@@ -2112,6 +2136,10 @@ func (r *Room) stepRespawnLocked() {
 			m.x, m.z = r.pickRespawnLocked()                     // 부활 위치를 골라 옮깁니다.
 			m.hp = playerMaxHP                                   // 체력을 100% 로 채웁니다.
 			m.isDead = false                                     // 되살아납니다.
+			if len(m.pending) > 0 {                              // 사망 전에 미처 고르지 못한 카드 선택지가 있다면
+				m.pendingUntil = r.matchTick + choiceTimeout // 부활 시점부터 선택 제한시간을 다시 부여하고
+				r.sendChoicesLocked(m)                       // 클라이언트에 선택 팝업을 안전하게 다시 전송합니다.
+			}
 			log.Printf("[전투] 방 %d 플레이어 %d 부활", r.id, m.playerID) // 기록을 남깁니다.
 		}
 	}
@@ -2124,6 +2152,7 @@ func (r *Room) startMatchLocked() {
 	r.started = true                // 매치 시작 표시를 켭니다.
 	r.matchTick = 0                 // 매치 틱을 0 으로 시작합니다.
 	r.startPlayers = len(r.members) // 시작 인원을 기록합니다.
+	r.departed = nil                // 이전 이탈 기록을 비웁니다.
 	for _, m := range r.members {   // 모든 사람을 초기 상태로 만듭니다.
 		m.hp = playerMaxHP                 // 체력을 가득 채웁니다.
 		m.isDead = false                   // 생존 상태입니다.
@@ -2172,31 +2201,38 @@ func (r *Room) checkMatchEndLocked() {
 	if contenders == 1 && last != nil { // 생존 후보가 정확히 1명이라면
 		winner = last.playerID // 그 사람이 우승자입니다.
 	}
-	nowSec := r.matchTimeLocked()              // 지금 매치 시각(초)입니다.
-	rows := make([]*Member, 0, len(r.members)) // 순위 계산용 목록입니다.
-	for _, m := range r.members {              // 모든 사람을 넣습니다.
-		rows = append(rows, m) // 목록에 추가합니다.
+	nowSec := r.matchTimeLocked() // 지금 매치 시각(초)입니다.
+	type rankRow struct {
+		playerID    int64
+		surviveTime float32
+		kills       int32
 	}
-	surviveTime := func(m *Member) float32 { // 생존 시간을 구하는 작은 함수입니다.
-		if m.eliminated { // 탈락한 사람이라면
-			return m.eliminatedAt // 탈락 시각입니다.
+	rows := make([]rankRow, 0, len(r.members)+len(r.departed)) // 현재 방 멤버 + 중도 이탈자 기록을 모두 합칩니다.
+	for _, m := range r.members {
+		st := nowSec
+		if m.eliminated {
+			st = m.eliminatedAt
 		}
-		return nowSec // 끝까지 살았다면 지금 시각입니다.
+		rows = append(rows, rankRow{playerID: m.playerID, surviveTime: st, kills: m.kills})
+		m.pending = nil // 매치 종료 시 대기 중인 카드 선택을 모두 정리합니다.
+		m.levelUpQueue = 0
+	}
+	for _, d := range r.departed {
+		rows = append(rows, rankRow{playerID: d.PlayerId, surviveTime: d.SurviveTime, kills: d.Kills})
 	}
 	sort.Slice(rows, func(i, j int) bool { // 생존 시간 > 킬 수 > 번호 순으로 정렬합니다.
-		ti, tj := surviveTime(rows[i]), surviveTime(rows[j]) // 두 사람의 생존 시간입니다.
-		if ti != tj {                                        // 생존 시간이 다르면
-			return ti > tj // 오래 버틴 사람이 앞입니다.
+		if rows[i].surviveTime != rows[j].surviveTime {
+			return rows[i].surviveTime > rows[j].surviveTime
 		}
-		if rows[i].kills != rows[j].kills { // 킬 수가 다르면
-			return rows[i].kills > rows[j].kills // 킬이 많은 사람이 앞입니다.
+		if rows[i].kills != rows[j].kills {
+			return rows[i].kills > rows[j].kills
 		}
-		return rows[i].playerID < rows[j].playerID // 마지막 기준은 번호입니다.
+		return rows[i].playerID < rows[j].playerID
 	})
 	rankings := make([]*RankEntry, 0, len(rows)) // 패킷에 담을 순위 목록입니다.
-	for i, m := range rows {                     // 정렬된 순서대로
+	for i, row := range rows {
 		rankings = append(rankings, &RankEntry{
-			Rank: int32(i + 1), PlayerId: m.playerID, SurviveTime: surviveTime(m), Kills: m.kills, // 순위, 번호, 생존 시간, 킬 수입니다.
+			Rank: int32(i + 1), PlayerId: row.playerID, SurviveTime: row.surviveTime, Kills: row.kills,
 		})
 	}
 	if snap := r.snapshotLocked(); snap != nil { // 마지막 상태를 먼저 보냅니다.
@@ -2209,8 +2245,11 @@ func (r *Room) checkMatchEndLocked() {
 	if end != nil { // 포장에 성공했다면
 		r.broadcastLocked(end, 0) // 매치 종료를 알립니다.
 	}
-	r.ended = true                                                     // 매치 종료 표시를 켭니다.
-	log.Printf("[매치] 방 %d 종료! 우승자=%d, 시간 종료=%v", r.id, winner, timeUp) // 기록을 남깁니다.
+	r.ended = true // 매치 종료 표시를 켭니다.
+	if r.connectedCountLocked() == 0 {
+		r.closeRequested = true // 접속 중인 유저가 0명이면 정리 대기(10초) 없이 즉시 방을 닫습니다.
+	}
+	log.Printf("[매치] 방 %d 종료! 우승자=%d, 시간 종료=%v, 실접속=%d명", r.id, winner, timeUp, r.connectedCountLocked()) // 기록을 남깁니다.
 }
 
 // "딱 1틱"만큼 방 전체를 진행시키는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
@@ -2218,15 +2257,15 @@ func (r *Room) stepLocked() {
 	r.stepPlayersLocked() // 모든 플레이어의 이동 입력을 1개씩 처리합니다.
 
 	if r.ended { // 매치가 이미 끝났다면
-		r.endTicks++                      // 종료 후 흐른 틱을 셉니다.
-		if r.endTicks >= endLingerTicks { // 정리 대기 시간이 지났다면
+		r.endTicks++                                                     // 종료 후 흐른 틱을 셉니다.
+		if r.connectedCountLocked() == 0 || r.endTicks >= endLingerTicks { // 접속자가 전원 나갔거나 정리 대기 시간이 지났다면
 			r.closeRequested = true // 방을 닫아야 한다고 표시합니다.
 		}
 		return // 더 진행할 것이 없습니다.
 	}
 	if !r.started { // 아직 대기실 상태라면
-		n := len(r.members)         // 방에 있는 사람 수입니다.
-		if n >= minPlayersToStart { // 최소 인원 이상이라면
+		n := r.connectedCountLocked() // 실제로 연결 중인 접속자 수만 셉니다. (끊긴 유령 인원으로 1인 시작 방지)
+		if n >= minPlayersToStart {   // 최소 인원 이상이라면
 			r.lobbyTicks++ // 대기 시간을 셉니다.
 		} else {
 			r.lobbyTicks = 0 // 인원이 모자라면 처음부터 다시 셉니다.
@@ -2304,36 +2343,40 @@ func (rm *RoomManager) Join(c *Client) (*Room, bool) {
 	defer rm.mu.Unlock() // 함수가 끝나면 풉니다.
 
 	if room, ok := rm.playerRooms[c.playerID]; ok { // [재접속 확인] 원래 속해 있던 방이 있다면
-		room.mu.Lock()                                     // 방 열쇠를 잠급니다.
-		if m, exists := room.members[c.playerID]; exists { // 자리가 아직 남아 있다면
-			if m.graceTimer != nil { // 유예 타이머가 돌고 있다면
-				m.graceTimer.Stop() // 멈춥니다.
-				m.graceTimer = nil  // 기록을 지웁니다.
-			}
-			m.client = c                                    // 새 연결을 이 자리에 다시 연결합니다.
-			m.inputQueue = m.inputQueue[:0]                 // 옛 입력 줄을 비웁니다.
-			m.receivedSeq = 0                               // 입력 번호를 처음부터 다시 셉니다.
-			m.processedSeq = 0                              // 처리된 번호도 초기화합니다.
-			m.windowStart = time.Now()                      // 패킷 빈도 측정을 새로 시작합니다.
-			m.windowCount = 0                               // 패킷 수를 0 으로 되돌립니다.
-			room.dirty = true                               // 방송하라고 표시합니다.
-			if snap := room.snapshotLocked(); snap != nil { // 최신 칠판 사진을 보냅니다.
-				c.Enqueue(snap) // 우편함에 넣습니다.
-			}
-			for _, g := range room.gems { // 지금 맵에 있는 보석들도 다시 알려 줍니다.
-				data := marshalServerMessage(&ServerMessage{
-					Payload: &ServerMessage_SpawnGem{SpawnGem: &SpawnGem{GemId: g.id, Position: &Vector3{X: g.x, Y: 0, Z: g.z}, ExpAmount: g.exp}},
-				})
-				if data != nil { // 포장에 성공했다면
-					c.Enqueue(data) // 이 사람에게만 보냅니다.
+		room.mu.Lock()                                                            // 방 열쇠를 잠급니다.
+		if !room.ended && !room.closed {                                          // 이미 종료되거나 닫힌 방으로는 복귀시키지 않습니다.
+			if m, exists := room.members[c.playerID]; exists { // 자리가 아직 남아 있다면
+				if m.graceTimer != nil { // 유예 타이머가 돌고 있다면
+					m.graceTimer.Stop() // 멈춥니다.
+					m.graceTimer = nil  // 기록을 지웁니다.
 				}
+				m.client = c                                    // 새 연결을 이 자리에 다시 연결합니다.
+				m.inputQueue = m.inputQueue[:0]                 // 옛 입력 줄을 비웁니다.
+				m.receivedSeq = 0                               // 입력 번호를 처음부터 다시 셉니다.
+				m.processedSeq = 0                              // 처리된 번호도 초기화합니다.
+				m.windowStart = time.Now()                      // 패킷 빈도 측정을 새로 시작합니다.
+				m.windowCount = 0                               // 패킷 수를 0 으로 되돌립니다.
+				room.dirty = true                               // 방송하라고 표시합니다.
+				if snap := room.snapshotLocked(); snap != nil { // 최신 칠판 사진을 보냅니다.
+					c.Enqueue(snap) // 우편함에 넣습니다.
+				}
+				for _, g := range room.gems { // 지금 맵에 있는 보석들도 다시 알려 줍니다.
+					data := marshalServerMessage(&ServerMessage{
+						Payload: &ServerMessage_SpawnGem{SpawnGem: &SpawnGem{GemId: g.id, Position: &Vector3{X: g.x, Y: 0, Z: g.z}, ExpAmount: g.exp}},
+					})
+					if data != nil { // 포장에 성공했다면
+						c.Enqueue(data) // 이 사람에게만 보냅니다.
+					}
+				}
+				if !m.isDead && !m.eliminated { // 살아 있을 때만 대기 중인 카드 선택지를 다시 보내 줍니다.
+					room.sendChoicesLocked(m)
+				}
+				room.mu.Unlock()  // 방 열쇠를 풉니다.
+				return room, true // 원래 방으로 복귀했다고 알립니다.
 			}
-			room.sendChoicesLocked(m) // 고르지 못한 카드 선택지가 있다면 다시 보내 줍니다.
-			room.mu.Unlock()          // 방 열쇠를 풉니다.
-			return room, true         // 원래 방으로 복귀했다고 알립니다.
 		}
-		room.mu.Unlock()                   // 자리가 없었다면 방 열쇠를 풉니다.
-		delete(rm.playerRooms, c.playerID) // 낡은 기록을 지웁니다.
+		room.mu.Unlock()                   // 자리가 없거나 이미 종료된 방이라면 방 열쇠를 풉니다.
+		delete(rm.playerRooms, c.playerID) // 낡은 소속 기록을 지우고 새 대기실로 배정합니다.
 	}
 
 	var target *Room                // 배정할 방입니다.
@@ -2400,13 +2443,21 @@ func (rm *RoomManager) Join(c *Client) (*Room, bool) {
 	return target, false // 신규 입장이라고 알립니다.
 }
 
-// 연결이 갑자기 끊겼을 때 호출됩니다. 방에서 내보내지 않고 "재접속 유예 타이머"를 시작합니다.
+// 연결이 갑자기 끊겼을 때 호출됩니다.
+// 진행 중인 매치에서는 15초 재접속 유예를 보장하고, 대기실(!started) 또는 이미 종료된 방(ended)에서는 즉시 정리합니다.
 func (rm *RoomManager) Detach(room *Room, c *Client) {
+	rm.mu.Lock()                      // 열쇠 순서(관리자 -> 방)를 항상 일관되게 지킵니다.
+	defer rm.mu.Unlock()              // 함수가 끝나면 풉니다.
 	room.mu.Lock()                    // 방 열쇠를 잠급니다.
 	defer room.mu.Unlock()            // 함수가 끝나면 풉니다.
 	m, ok := room.members[c.playerID] // 이 사람의 기록을 찾습니다.
 	if !ok || m.client != c {         // 기록이 없거나 이미 새 연결로 교체되었다면
 		return // 할 일이 없습니다.
+	}
+	if !room.started || room.ended { // 매치 시작 전 대기실이거나 이미 끝난 방이라면 유예 없이 즉시 정리합니다.
+		log.Printf("플레이어 %d 연결 끊김(대기/종료 방 %d) -> 유예 없이 즉시 퇴장 처리합니다.", c.playerID, room.id)
+		rm.removeLocked(room, c.playerID)
+		return
 	}
 	m.client = nil                                        // 접속자 칸을 비웁니다. (기록과 마지막 위치는 남깁니다)
 	m.inputQueue = m.inputQueue[:0]                       // 처리 대기 입력을 버립니다.
@@ -2444,32 +2495,80 @@ func (rm *RoomManager) LeaveNow(room *Room, c *Client) {
 	rm.removeLocked(room, c.playerID)                              // 즉시 퇴장시킵니다.
 }
 
+// 방의 모든 멤버/타이머/장부/틱 고루틴을 완전히 정리하는 내부 도우미입니다. (관리자 열쇠와 방 열쇠를 모두 쥔 상태에서만 호출)
+// 반환된 접속자 목록은 열쇠를 푼 뒤에 c.Close() 로 닫아야 합니다.
+func (rm *RoomManager) destroyRoomLocked(room *Room) []*Client {
+	clients := make([]*Client, 0, len(room.members))
+	for id, m := range room.members {
+		if m.graceTimer != nil {
+			m.graceTimer.Stop()
+			m.graceTimer = nil
+		}
+		if m.client != nil {
+			clients = append(clients, m.client)
+		}
+		if rm.playerRooms[id] == room {
+			delete(rm.playerRooms, id)
+		}
+		delete(room.members, id)
+	}
+	remaining := make([]*Room, 0, len(rm.rooms))
+	for _, r := range rm.rooms {
+		if r != room {
+			remaining = append(remaining, r)
+		}
+	}
+	rm.rooms = remaining
+	if !room.closed {
+		room.closed = true
+		close(room.stop)
+	}
+	return clients
+}
+
 // 플레이어를 방에서 완전히 지우는 내부 함수입니다. (관리자 열쇠와 방 열쇠를 모두 쥔 상태에서만 호출)
 func (rm *RoomManager) removeLocked(room *Room, playerID int64) {
 	m := room.members[playerID]          // 지울 기록을 가져옵니다.
 	if m != nil && m.graceTimer != nil { // 유예 타이머가 돌고 있다면
 		m.graceTimer.Stop() // 멈춥니다.
+		m.graceTimer = nil
+	}
+	if m != nil && room.started && !room.ended { // 매치 진행 중 이탈했다면 순위표 누락 방지를 위해 기록을 보존합니다.
+		st := room.matchTimeLocked()
+		if m.eliminated {
+			st = m.eliminatedAt
+		}
+		room.departed = append(room.departed, &RankEntry{
+			PlayerId: m.playerID, SurviveTime: st, Kills: m.kills,
+		})
 	}
 	delete(room.members, playerID)   // 칠판에서 지웁니다.
-	delete(rm.playerRooms, playerID) // 소속 장부에서도 지웁니다.
-	room.dirty = true                // 방송하라고 표시합니다.
+	if rm.playerRooms[playerID] == room {
+		delete(rm.playerRooms, playerID) // 소속 장부에서도 지웁니다.
+	}
+	room.dirty = true // 방송하라고 표시합니다.
 	leave := marshalServerMessage(&ServerMessage{
 		Payload: &ServerMessage_Leave{Leave: &PlayerLeave{PlayerId: playerID}}, // 퇴장 알림입니다.
 	})
 	if leave != nil { // 포장에 성공했다면
 		room.broadcastLocked(leave, playerID) // 남은 연결자들에게 알립니다.
 	}
-	if len(room.members) == 0 && !room.closed { // 방이 비었고 아직 닫히지 않았다면
-		remaining := []*Room{}       // 남길 방 목록입니다.
-		for _, r := range rm.rooms { // 기존 방 목록을 살펴봅니다.
-			if r != room { // 이 방이 아니라면
-				remaining = append(remaining, r) // 남깁니다.
-			}
-		}
-		rm.rooms = remaining                       // 새 목록으로 교체합니다.
-		room.closed = true                         // 닫힘 표시를 켭니다.
-		close(room.stop)                           // 틱 고루틴에게 "그만해"라고 알립니다.
-		log.Printf("방 %d 가 비어서 삭제되었습니다.", room.id) // 기록을 남깁니다.
+
+	if len(room.members) == 0 && !room.closed { // 방이 완전히 비었다면 즉시 삭제합니다.
+		rm.destroyRoomLocked(room)
+		log.Printf("방 %d 가 비어서 삭제되었습니다.", room.id)
+		return
+	}
+
+	// 매치 진행 중 이탈로 1명 이하가 남았다면 다음 틱을 기다리지 않고 즉시 조기 종료를 판정합니다.
+	if room.started && !room.ended {
+		room.checkMatchEndLocked()
+	}
+
+	// 매치가 종료된 상태에서 실접속자가 0명이라면 10초(endLingerTicks)를 기다리지 않고 즉시 방을 해제합니다.
+	if room.ended && room.connectedCountLocked() == 0 && !room.closed {
+		rm.destroyRoomLocked(room)
+		log.Printf("방 %d 가 매치 종료 후 접속자 0명이 되어 즉시 삭제되었습니다.", room.id)
 	}
 }
 
@@ -2477,31 +2576,7 @@ func (rm *RoomManager) removeLocked(room *Room, playerID int64) {
 func (rm *RoomManager) closeRoom(room *Room) {
 	rm.mu.Lock()   // 관리자 열쇠를 먼저 잠급니다.
 	room.mu.Lock() // 그다음 방 열쇠를 잠급니다.
-
-	clients := []*Client{}            // 연결을 끊을 접속자 목록입니다.
-	for id, m := range room.members { // 방의 모든 사람을 정리합니다.
-		if m.graceTimer != nil { // 유예 타이머가 돌고 있다면
-			m.graceTimer.Stop() // 멈춥니다.
-		}
-		if m.client != nil { // 연결 중인 사람이라면
-			clients = append(clients, m.client) // 끊을 목록에 넣습니다.
-		}
-		if rm.playerRooms[id] == room { // 소속 장부가 이 방을 가리키고 있다면
-			delete(rm.playerRooms, id) // 소속 기록을 지웁니다.
-		}
-		delete(room.members, id) // 칠판에서도 지웁니다.
-	}
-	remaining := []*Room{}       // 남길 방 목록입니다.
-	for _, r := range rm.rooms { // 기존 방 목록을 살펴봅니다.
-		if r != room { // 이 방이 아니라면
-			remaining = append(remaining, r) // 남깁니다.
-		}
-	}
-	rm.rooms = remaining // 새 목록으로 교체합니다.
-	if !room.closed {    // 아직 stop 통로를 닫지 않았다면
-		room.closed = true // 닫힘 표시를 켭니다.
-		close(room.stop)   // 틱 고루틴에게 "그만해"라고 알립니다.
-	}
+	clients := rm.destroyRoomLocked(room)
 	room.mu.Unlock() // 방 열쇠를 풉니다.
 	rm.mu.Unlock()   // 관리자 열쇠를 풉니다.
 
