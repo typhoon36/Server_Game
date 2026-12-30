@@ -283,6 +283,10 @@ message RankEntry {
   float survive_time = 3;
   // 이 플레이어가 쓰러뜨린 적의 수입니다.
   int32 kills = 4;
+  // [25단계 추가] 서버가 산정한 이번 매치 획득 코인입니다.
+  int64 coins_delta = 5;
+  // [25단계 추가] 서버가 산정한 이번 매치 트로피 변동량입니다.
+  int64 trophies_delta = 6;
 }
 
 // [매치 종료] 서버 -> 유니티: "경기가 끝났어요. 승자는 이 사람입니다"
@@ -291,6 +295,24 @@ message MatchEnd {
   int64 winner_id = 1;
   // 최종 순위 목록입니다. 1등부터 순서대로 들어 있습니다.
   repeated RankEntry rankings = 2;
+  // [25단계 추가] 이번 매치의 고유 ID입니다. (중복 정산 방지 키)
+  string match_id = 3;
+}
+
+// [25단계 추가] DB 트랜잭션 정산 완료 후 본인에게 개별 전송되는 확정 보상 및 최신 프로필입니다.
+message MatchRewardResult {
+  // 정산된 매치 고유 ID입니다.
+  string match_id = 1;
+  // 내 최종 순위입니다.
+  int32 rank = 2;
+  // 이번 매치로 지급된 확정 코인입니다.
+  int64 coins_delta = 3;
+  // 0 미만 하락 방지(클램핑)가 반영된 실제 트로피 증감량입니다.
+  int64 trophies_delta = 4;
+  // DB 에 영구 반영된 최신 누적 유저 프로필입니다.
+  UserProfile profile = 5;
+  // 이미 정산된 중복 요청으로 차단되었는지 여부입니다.
+  bool already_settled = 6;
 }
 
 // [서버 패킷 포장지] 서버 -> 유니티로 가는 모든 패킷은 이 포장지에 담깁니다.
@@ -315,5 +337,7 @@ message ServerMessage {
     LevelUpChoices level_up_choices = 7;
     // 매치 종료와 승자 발표입니다.
     MatchEnd match_end = 8;
+    // [25단계 추가] 매치 보상 DB 정산 완료 및 최신 유저 프로필 동기화입니다. (해당 플레이어에게만 전송)
+    MatchRewardResult match_reward = 9;
   }
 }

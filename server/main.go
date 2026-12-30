@@ -49,6 +49,20 @@ const (
 	defaultUnlockedJSON = `["char_default","skin_default"]` // 초기 해금 아이템 JSONB 기본값입니다.
 )
 
+// [25단계] 서버 권위 매치 보상(코인) 및 트로피 변동 상수입니다.
+const (
+	killBonusCoins           int64   = 15   // 킬당 추가 코인입니다.
+	maxRewardKills           int32   = 20   // 이상치 방어용 킬 보상 상한입니다.
+	surviveBonusIntervalSec  float32 = 30.0 // 생존 보너스 지급 단위 시간(초)입니다.
+	surviveBonusCoinsPerStep int64   = 5    // 30초 생존마다 지급하는 코인입니다.
+	maxSurviveBonusSteps     int64   = 7    // 최대 생존 보너스 구간(210초 = 7구간 = +35코인)입니다.
+	killBonusTrophies        int64   = 2    // 킬당 추가 트로피입니다.
+	maxKillBonusTrophies     int64   = 10   // 킬 보너스 트로피 최대 상한입니다.
+)
+
+// 순위별 기본 코인표입니다. (인덱스 0 = 1위 ... 인덱스 5 = 6위 이하)
+var rankBaseCoins = [6]int64{100, 70, 50, 35, 25, 15}
+
 // 고정 틱 관련 설정값 묶음입니다. (클라이언트도 반드시 같은 값을 써야 합니다)
 const (
 	fixedDeltaTime  = 0.05                  // 한 틱이 나타내는 게임 속 시간(초)입니다. 20Hz = 0.05초.
@@ -534,6 +548,18 @@ func migratePlayersSchema(ctx context.Context, database *sql.DB) error {
 		 WHERE unlocked_items IS NULL OR jsonb_typeof(unlocked_items) <> 'array' OR jsonb_array_length(unlocked_items) = 0`,
 		`UPDATE players SET equipped_character = '` + defaultCharacterID + `' WHERE equipped_character = ''`,
 		`UPDATE players SET equipped_skin = '` + defaultSkinID + `' WHERE equipped_skin = ''`,
+		// [25단계] 매치 보상 중복 정산 방지(멱등성) 및 감사 기록용 테이블입니다. (match_id, player_id) 복합 PK 로 2중 지급을 원천 차단합니다.
+		`CREATE TABLE IF NOT EXISTS match_rewards (
+			match_id        VARCHAR(64) NOT NULL,
+			player_id       BIGINT      NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+			rank            INT         NOT NULL,
+			kills           INT         NOT NULL DEFAULT 0,
+			survive_seconds REAL        NOT NULL DEFAULT 0,
+			coins_delta     BIGINT      NOT NULL DEFAULT 0,
+			trophies_delta  BIGINT      NOT NULL DEFAULT 0,
+			settled_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			PRIMARY KEY (match_id, player_id)
+		)`,
 	}
 	for _, stmt := range statements {
 		if _, err := database.ExecContext(ctx, stmt); err != nil {
@@ -631,6 +657,286 @@ func getOrCreatePlayer(ctx context.Context, deviceID string) (*PlayerProfile, er
 	profile.UnlockedItems = parseUnlockedItems(unlockedRaw)
 	normalizePlayerProfile(profile)
 	return profile, nil
+}
+
+// [25단계] 매치 고유 ID 를 생성합니다. (형식: m_<방번호>_<밀리초>_<랜덤8자리>)
+func generateMatchID(roomID int) string {
+	buf := make([]byte, 4)
+	if _, err := rand.Read(buf); err != nil {
+		return "m_" + strconv.Itoa(roomID) + "_" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	}
+	return "m_" + strconv.Itoa(roomID) + "_" + strconv.FormatInt(time.Now().UnixMilli(), 10) + "_" + hex.EncodeToString(buf)
+}
+
+// [25단계] 순위·참가 인원·킬·생존 시간을 기준으로 서버 권위 코인과 트로피 변동량을 산정합니다.
+func calculateMatchReward(rank int32, totalPlayers int, kills int32, surviveTime float32) (int64, int64) {
+	if rank < 1 {
+		rank = 1
+	}
+	if totalPlayers < int(rank) {
+		totalPlayers = int(rank)
+	}
+	if kills < 0 {
+		kills = 0
+	}
+	if surviveTime < 0 {
+		surviveTime = 0
+	}
+
+	// 1) 코인 산정: 순위 기본 코인 + 킬 보너스(상한 적용) + 생존 시간 보너스(30초당 +5)
+	rankIdx := int(rank) - 1
+	if rankIdx >= len(rankBaseCoins) {
+		rankIdx = len(rankBaseCoins) - 1
+	}
+	clampedKills := kills
+	if clampedKills > maxRewardKills {
+		clampedKills = maxRewardKills
+	}
+	surviveSteps := int64(surviveTime / surviveBonusIntervalSec)
+	if surviveSteps > maxSurviveBonusSteps {
+		surviveSteps = maxSurviveBonusSteps
+	}
+	coinsDelta := rankBaseCoins[rankIdx] + int64(clampedKills)*killBonusCoins + surviveSteps*surviveBonusCoinsPerStep
+
+	// 2) 트로피 산정: 참가 인원별 순위 기본 변동 + 킬 보너스(최대 +10)
+	baseTrophy := baseRankTrophyDelta(rank, totalPlayers)
+	killTrophy := int64(clampedKills) * killBonusTrophies
+	if killTrophy > maxKillBonusTrophies {
+		killTrophy = maxKillBonusTrophies
+	}
+	trophiesDelta := baseTrophy + killTrophy
+	return coinsDelta, trophiesDelta
+}
+
+// 참가 인원(2~6인)과 순위에 따른 기본 트로피 변동량을 반환합니다.
+func baseRankTrophyDelta(rank int32, totalPlayers int) int64 {
+	switch {
+	case totalPlayers <= 1:
+		return 10
+	case totalPlayers == 2:
+		if rank == 1 {
+			return 30
+		}
+		return -10
+	case totalPlayers == 3:
+		switch rank {
+		case 1:
+			return 30
+		case 2:
+			return 8
+		default:
+			return -12
+		}
+	case totalPlayers == 4:
+		switch rank {
+		case 1:
+			return 30
+		case 2:
+			return 14
+		case 3:
+			return -5
+		default:
+			return -14
+		}
+	case totalPlayers == 5:
+		switch rank {
+		case 1:
+			return 30
+		case 2:
+			return 16
+		case 3:
+			return 5
+		case 4:
+			return -8
+		default:
+			return -15
+		}
+	default:
+		switch rank {
+		case 1:
+			return 30
+		case 2:
+			return 18
+		case 3:
+			return 8
+		case 4:
+			return -5
+		case 5:
+			return -12
+		default:
+			return -18
+		}
+	}
+}
+
+// 트로피 증감 적용 시 0 미만 하락을 방지하고 실제 변동량을 계산하는 순수 도우미입니다.
+func clampTrophyUpdate(currentTrophies int64, delta int64) (newTrophies int64, actualDelta int64) {
+	if currentTrophies < 0 {
+		currentTrophies = 0
+	}
+	next := currentTrophies + delta
+	if next < 0 {
+		next = 0
+	}
+	return next, next - currentTrophies
+}
+
+// [25단계] 단일 플레이어의 매치 보상을 PostgreSQL 트랜잭션으로 멱등 정산합니다.
+// (match_id, player_id) 복합 PK 로 중복 정산을 DB 레벨에서 차단하고, GREATEST(0, ...) 로 트로피 음수 하락을 방지합니다.
+func settlePlayerMatchReward(ctx context.Context, database *sql.DB, matchID string, entry *RankEntry) (profile *PlayerProfile, appliedCoins int64, appliedTrophies int64, alreadySettled bool, err error) {
+	if database == nil || entry == nil || matchID == "" || entry.PlayerId <= 0 {
+		return nil, 0, 0, false, errors.New("유효하지 않은 정산 입력입니다")
+	}
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, 0, 0, false, err
+	}
+	defer func() {
+		if tx != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	// 1) 중복 정산 멱등 게이트: 이미 (match_id, player_id)가 기록되어 있다면 players 를 수정하지 않고 즉시 스킵합니다.
+	var insertedMatchID string
+	err = tx.QueryRowContext(ctx,
+		`INSERT INTO match_rewards (match_id, player_id, rank, kills, survive_seconds, coins_delta, trophies_delta)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		 ON CONFLICT (match_id, player_id) DO NOTHING
+		 RETURNING match_id`,
+		matchID, entry.PlayerId, entry.Rank, entry.Kills, entry.SurviveTime, entry.CoinsDelta, entry.TrophiesDelta,
+	).Scan(&insertedMatchID)
+	if errors.Is(err, sql.ErrNoRows) {
+		_ = tx.Rollback()
+		tx = nil
+		existing, loadErr := loadPlayerProfileByID(ctx, database, entry.PlayerId)
+		return existing, 0, 0, true, loadErr
+	}
+	if err != nil {
+		return nil, 0, 0, false, err
+	}
+
+	// 2) 현재 트로피를 행 잠금으로 읽은 뒤, 코인·트로피를 원자적으로 갱신합니다. (트로피 0 미만 하락 방지)
+	var oldTrophies int64
+	if err = tx.QueryRowContext(ctx, `SELECT trophies FROM players WHERE id = $1 FOR UPDATE`, entry.PlayerId).Scan(&oldTrophies); err != nil {
+		return nil, 0, 0, false, err
+	}
+
+	coinsToAdd := entry.CoinsDelta
+	if coinsToAdd < 0 {
+		coinsToAdd = 0
+	}
+	profile = &PlayerProfile{}
+	var unlockedRaw []byte
+	err = tx.QueryRowContext(ctx,
+		`UPDATE players
+		 SET coins    = GREATEST(0, coins + $2),
+		     trophies = GREATEST(0, trophies + $3)
+		 WHERE id = $1
+		 RETURNING id, coins, gems, trophies, unlocked_items, equipped_character, equipped_skin`,
+		entry.PlayerId, coinsToAdd, entry.TrophiesDelta,
+	).Scan(
+		&profile.ID,
+		&profile.Coins,
+		&profile.Gems,
+		&profile.Trophies,
+		&unlockedRaw,
+		&profile.EquippedCharacter,
+		&profile.EquippedSkin,
+	)
+	if err != nil {
+		return nil, 0, 0, false, err
+	}
+	profile.UnlockedItems = parseUnlockedItems(unlockedRaw)
+	normalizePlayerProfile(profile)
+
+	_, actualTrophyDelta := clampTrophyUpdate(oldTrophies, entry.TrophiesDelta)
+	if actualTrophyDelta != entry.TrophiesDelta {
+		// 0 하한 클램핑으로 실제 변동량이 달라졌다면 감사 테이블에도 실제 적용값을 맞춰 기록합니다.
+		if _, err = tx.ExecContext(ctx,
+			`UPDATE match_rewards SET trophies_delta = $3 WHERE match_id = $1 AND player_id = $2`,
+			matchID, entry.PlayerId, actualTrophyDelta,
+		); err != nil {
+			return nil, 0, 0, false, err
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return nil, 0, 0, false, err
+	}
+	tx = nil
+	return profile, coinsToAdd, actualTrophyDelta, false, nil
+}
+
+// 플레이어 ID 로 최신 경제·장착 프로필을 읽기 전용으로 조회합니다.
+func loadPlayerProfileByID(ctx context.Context, database *sql.DB, playerID int64) (*PlayerProfile, error) {
+	profile := &PlayerProfile{}
+	var unlockedRaw []byte
+	err := database.QueryRowContext(ctx,
+		`SELECT id, coins, gems, trophies, unlocked_items, equipped_character, equipped_skin
+		 FROM players WHERE id = $1`,
+		playerID,
+	).Scan(
+		&profile.ID,
+		&profile.Coins,
+		&profile.Gems,
+		&profile.Trophies,
+		&unlockedRaw,
+		&profile.EquippedCharacter,
+		&profile.EquippedSkin,
+	)
+	if err != nil {
+		return nil, err
+	}
+	profile.UnlockedItems = parseUnlockedItems(unlockedRaw)
+	normalizePlayerProfile(profile)
+	return profile, nil
+}
+
+// [25단계] 방 락 밖에서 매치 참가자 전체의 DB 보상을 비동기 정산하고, 접속 중인 클라이언트에게 최신 프로필을 개인 푸시합니다.
+func settleMatchRewardsAsync(matchID string, rankings []*RankEntry, targets map[int64]*Client) {
+	if db == nil || matchID == "" || len(rankings) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	for _, entry := range rankings {
+		if entry == nil || entry.PlayerId <= 0 {
+			continue
+		}
+		profile, appliedCoins, appliedTrophies, alreadySettled, err := settlePlayerMatchReward(ctx, db, matchID, entry)
+		if err != nil {
+			log.Printf("[정산 오류] 매치=%s 플레이어=%d 정산 실패: %v", matchID, entry.PlayerId, err)
+			continue
+		}
+		if alreadySettled {
+			log.Printf("[정산 중복 차단] 매치=%s 플레이어=%d 이미 정산 완료되어 스킵합니다.", matchID, entry.PlayerId)
+		} else if profile != nil {
+			log.Printf("[정산 완료] 매치=%s 플레이어=%d 순위=%d위 킬=%d 코인=+%d 트로피=%+d -> 누적(코인=%d, 트로피=%d)",
+				matchID, entry.PlayerId, entry.Rank, entry.Kills, appliedCoins, appliedTrophies, profile.Coins, profile.Trophies)
+		}
+
+		client := targets[entry.PlayerId]
+		if client == nil {
+			continue
+		}
+		packet := marshalServerMessage(&ServerMessage{
+			Payload: &ServerMessage_MatchReward{
+				MatchReward: &MatchRewardResult{
+					MatchId:        matchID,
+					Rank:           entry.Rank,
+					CoinsDelta:     appliedCoins,
+					TrophiesDelta:  appliedTrophies,
+					Profile:        profile.toProto(),
+					AlreadySettled: alreadySettled,
+				},
+			},
+		})
+		if packet != nil {
+			client.Enqueue(packet)
+		}
+	}
 }
 
 // 추측이 불가능한 무작위 세션 토큰(입장 팔찌)을 만드는 함수입니다.
@@ -869,9 +1175,11 @@ type Room struct {
 	nextMobID   int64         // 다음 몬스터 번호입니다.
 	bossSpawned bool          // 보스를 이미 소환했는지 나타냅니다.
 
-	started        bool         // 매치가 시작되었는지 나타냅니다.
-	ended          bool         // 매치가 끝났는지 나타냅니다.
-	matchTick      uint32       // 매치 시작 후 흐른 틱 수입니다.
+	started           bool         // 매치가 시작되었는지 나타냅니다.
+	ended             bool         // 매치가 끝났는지 나타냅니다.
+	matchID           string       // [25단계] 현재 매치의 고유 ID입니다. (중복 정산 방지 키)
+	settlementStarted bool         // [25단계] 메모리 1차 중복 정산 방지 플래그입니다.
+	matchTick         uint32       // 매치 시작 후 흐른 틱 수입니다.
 	lobbyTicks     uint32       // 최소 인원이 모인 뒤 흐른 대기 틱 수입니다.
 	startPlayers   int          // 매치 시작 시점의 인원 수입니다.
 	departed       []*RankEntry // 매치 진행 중 이탈한 플레이어의 생존 시간·킬 기록입니다. (순위표 누락 방지)
@@ -2288,8 +2596,10 @@ func (r *Room) stepRespawnLocked() {
 
 // 매치를 시작하는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
 func (r *Room) startMatchLocked() {
-	r.started = true                // 매치 시작 표시를 켭니다.
-	r.matchTick = 0                 // 매치 틱을 0 으로 시작합니다.
+	r.started = true                 // 매치 시작 표시를 켭니다.
+	r.matchID = generateMatchID(r.id) // [25단계] 이번 매치 고유 ID 를 발급합니다.
+	r.settlementStarted = false      // [25단계] 정산 가드를 초기화합니다.
+	r.matchTick = 0                  // 매치 틱을 0 으로 시작합니다.
 	r.startPlayers = len(r.members) // 시작 인원을 기록합니다.
 	r.departed = nil                // 이전 이탈 기록을 비웁니다.
 	for _, m := range r.members {   // 모든 사람을 초기 상태로 만듭니다.
@@ -2321,8 +2631,11 @@ func (r *Room) startMatchLocked() {
 	log.Printf("[매치] 방 %d 매치 시작! (%d명)", r.id, r.startPlayers) // 기록을 남깁니다.
 }
 
-// 매치 종료 조건을 검사하고, 끝났다면 MatchEnd 를 방송하는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
+// 매치 종료 조건을 검사하고, 끝났다면 MatchEnd 를 방송하고 보상 정산을 시작하는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
 func (r *Room) checkMatchEndLocked() {
+	if r.ended {
+		return // 이미 종료 처리된 매치는 다시 종료/정산하지 않습니다.
+	}
 	contenders := 0               // 아직 탈락하지 않은 사람 수입니다.
 	var last *Member              // 마지막으로 확인한 생존 후보입니다.
 	for _, m := range r.members { // 모든 사람을 살펴봅니다.
@@ -2336,6 +2649,9 @@ func (r *Room) checkMatchEndLocked() {
 	if !timeUp && !lastStanding {                          // 둘 다 아니라면
 		return // 매치를 계속합니다.
 	}
+	if r.matchID == "" {
+		r.matchID = generateMatchID(r.id)
+	}
 	var winner int64                    // 우승자 번호입니다. (가려지지 않으면 0)
 	if contenders == 1 && last != nil { // 생존 후보가 정확히 1명이라면
 		winner = last.playerID // 그 사람이 우승자입니다.
@@ -2347,12 +2663,16 @@ func (r *Room) checkMatchEndLocked() {
 		kills       int32
 	}
 	rows := make([]rankRow, 0, len(r.members)+len(r.departed)) // 현재 방 멤버 + 중도 이탈자 기록을 모두 합칩니다.
+	targets := make(map[int64]*Client, len(r.members))         // 정산 완료 후 개인 푸시를 받을 접속자 스냅샷입니다.
 	for _, m := range r.members {
 		st := nowSec
 		if m.eliminated {
 			st = m.eliminatedAt
 		}
 		rows = append(rows, rankRow{playerID: m.playerID, surviveTime: st, kills: m.kills})
+		if m.client != nil {
+			targets[m.playerID] = m.client
+		}
 		m.pending = nil // 매치 종료 시 대기 중인 카드 선택을 모두 정리합니다.
 		m.levelUpQueue = 0
 	}
@@ -2368,10 +2688,18 @@ func (r *Room) checkMatchEndLocked() {
 		}
 		return rows[i].playerID < rows[j].playerID
 	})
-	rankings := make([]*RankEntry, 0, len(rows)) // 패킷에 담을 순위 목록입니다.
+	totalPlayers := len(rows)
+	rankings := make([]*RankEntry, 0, totalPlayers) // 패킷과 DB 정산에 쓸 순위·보상 목록입니다.
 	for i, row := range rows {
+		rank := int32(i + 1)
+		coinsDelta, trophiesDelta := calculateMatchReward(rank, totalPlayers, row.kills, row.surviveTime)
 		rankings = append(rankings, &RankEntry{
-			Rank: int32(i + 1), PlayerId: row.playerID, SurviveTime: row.surviveTime, Kills: row.kills,
+			Rank:          rank,
+			PlayerId:      row.playerID,
+			SurviveTime:   row.surviveTime,
+			Kills:         row.kills,
+			CoinsDelta:    coinsDelta,
+			TrophiesDelta: trophiesDelta,
 		})
 	}
 	if snap := r.snapshotLocked(); snap != nil { // 마지막 상태를 먼저 보냅니다.
@@ -2379,16 +2707,25 @@ func (r *Room) checkMatchEndLocked() {
 	}
 	r.dirty = false // 이번 틱에 또 보낼 필요가 없습니다.
 	end := marshalServerMessage(&ServerMessage{
-		Payload: &ServerMessage_MatchEnd{MatchEnd: &MatchEnd{WinnerId: winner, Rankings: rankings}},
+		Payload: &ServerMessage_MatchEnd{MatchEnd: &MatchEnd{
+			WinnerId: winner,
+			Rankings: rankings,
+			MatchId:  r.matchID,
+		}},
 	})
 	if end != nil { // 포장에 성공했다면
 		r.broadcastLocked(end, 0) // 매치 종료를 알립니다.
 	}
 	r.ended = true // 매치 종료 표시를 켭니다.
+	if !r.settlementStarted && db != nil {
+		r.settlementStarted = true
+		// 20Hz 게임 루프와 방 락을 블로킹하지 않도록 DB 정산은 비동기 고루틴으로 실행합니다.
+		go settleMatchRewardsAsync(r.matchID, rankings, targets)
+	}
 	if r.connectedCountLocked() == 0 {
 		r.closeRequested = true // 접속 중인 유저가 0명이면 정리 대기(10초) 없이 즉시 방을 닫습니다.
 	}
-	log.Printf("[매치] 방 %d 종료! 우승자=%d, 시간 종료=%v, 실접속=%d명", r.id, winner, timeUp, r.connectedCountLocked()) // 기록을 남깁니다.
+	log.Printf("[매치] 방 %d(%s) 종료! 우승자=%d, 시간 종료=%v, 실접속=%d명", r.id, r.matchID, winner, timeUp, r.connectedCountLocked()) // 기록을 남깁니다.
 }
 
 // "딱 1틱"만큼 방 전체를 진행시키는 함수입니다. (방 열쇠를 쥔 상태에서 호출)

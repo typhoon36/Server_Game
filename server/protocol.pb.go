@@ -1522,7 +1522,11 @@ type RankEntry struct {
 	// 이 플레이어가 버틴 시간(초)입니다. (생존 시간 순서를 정하는 기준)
 	SurviveTime float32 `protobuf:"fixed32,3,opt,name=survive_time,json=surviveTime,proto3" json:"survive_time,omitempty"`
 	// 이 플레이어가 쓰러뜨린 적의 수입니다.
-	Kills         int32 `protobuf:"varint,4,opt,name=kills,proto3" json:"kills,omitempty"`
+	Kills int32 `protobuf:"varint,4,opt,name=kills,proto3" json:"kills,omitempty"`
+	// [25단계 추가] 서버가 산정한 이번 매치 획득 코인입니다.
+	CoinsDelta int64 `protobuf:"varint,5,opt,name=coins_delta,json=coinsDelta,proto3" json:"coins_delta,omitempty"`
+	// [25단계 추가] 서버가 산정한 이번 매치 트로피 변동량입니다.
+	TrophiesDelta int64 `protobuf:"varint,6,opt,name=trophies_delta,json=trophiesDelta,proto3" json:"trophies_delta,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1585,13 +1589,29 @@ func (x *RankEntry) GetKills() int32 {
 	return 0
 }
 
+func (x *RankEntry) GetCoinsDelta() int64 {
+	if x != nil {
+		return x.CoinsDelta
+	}
+	return 0
+}
+
+func (x *RankEntry) GetTrophiesDelta() int64 {
+	if x != nil {
+		return x.TrophiesDelta
+	}
+	return 0
+}
+
 // [매치 종료] 서버 -> 유니티: "경기가 끝났어요. 승자는 이 사람입니다"
 type MatchEnd struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 최후의 1인(우승자) 플레이어 번호입니다. 시간 종료 등으로 승자가 가려지지 않았다면 0 입니다.
 	WinnerId int64 `protobuf:"varint,1,opt,name=winner_id,json=winnerId,proto3" json:"winner_id,omitempty"`
 	// 최종 순위 목록입니다. 1등부터 순서대로 들어 있습니다.
-	Rankings      []*RankEntry `protobuf:"bytes,2,rep,name=rankings,proto3" json:"rankings,omitempty"`
+	Rankings []*RankEntry `protobuf:"bytes,2,rep,name=rankings,proto3" json:"rankings,omitempty"`
+	// [25단계 추가] 이번 매치의 고유 ID입니다. (중복 정산 방지 키)
+	MatchId       string `protobuf:"bytes,3,opt,name=match_id,json=matchId,proto3" json:"match_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1640,6 +1660,104 @@ func (x *MatchEnd) GetRankings() []*RankEntry {
 	return nil
 }
 
+func (x *MatchEnd) GetMatchId() string {
+	if x != nil {
+		return x.MatchId
+	}
+	return ""
+}
+
+// [25단계 추가] DB 트랜잭션 정산 완료 후 본인에게 개별 전송되는 확정 보상 및 최신 프로필입니다.
+type MatchRewardResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 정산된 매치 고유 ID입니다.
+	MatchId string `protobuf:"bytes,1,opt,name=match_id,json=matchId,proto3" json:"match_id,omitempty"`
+	// 내 최종 순위입니다.
+	Rank int32 `protobuf:"varint,2,opt,name=rank,proto3" json:"rank,omitempty"`
+	// 이번 매치로 지급된 확정 코인입니다.
+	CoinsDelta int64 `protobuf:"varint,3,opt,name=coins_delta,json=coinsDelta,proto3" json:"coins_delta,omitempty"`
+	// 0 미만 하락 방지(클램핑)가 반영된 실제 트로피 증감량입니다.
+	TrophiesDelta int64 `protobuf:"varint,4,opt,name=trophies_delta,json=trophiesDelta,proto3" json:"trophies_delta,omitempty"`
+	// DB 에 영구 반영된 최신 누적 유저 프로필입니다.
+	Profile *UserProfile `protobuf:"bytes,5,opt,name=profile,proto3" json:"profile,omitempty"`
+	// 이미 정산된 중복 요청으로 차단되었는지 여부입니다.
+	AlreadySettled bool `protobuf:"varint,6,opt,name=already_settled,json=alreadySettled,proto3" json:"already_settled,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *MatchRewardResult) Reset() {
+	*x = MatchRewardResult{}
+	mi := &file_protocol_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MatchRewardResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MatchRewardResult) ProtoMessage() {}
+
+func (x *MatchRewardResult) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MatchRewardResult.ProtoReflect.Descriptor instead.
+func (*MatchRewardResult) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *MatchRewardResult) GetMatchId() string {
+	if x != nil {
+		return x.MatchId
+	}
+	return ""
+}
+
+func (x *MatchRewardResult) GetRank() int32 {
+	if x != nil {
+		return x.Rank
+	}
+	return 0
+}
+
+func (x *MatchRewardResult) GetCoinsDelta() int64 {
+	if x != nil {
+		return x.CoinsDelta
+	}
+	return 0
+}
+
+func (x *MatchRewardResult) GetTrophiesDelta() int64 {
+	if x != nil {
+		return x.TrophiesDelta
+	}
+	return 0
+}
+
+func (x *MatchRewardResult) GetProfile() *UserProfile {
+	if x != nil {
+		return x.Profile
+	}
+	return nil
+}
+
+func (x *MatchRewardResult) GetAlreadySettled() bool {
+	if x != nil {
+		return x.AlreadySettled
+	}
+	return false
+}
+
 // [서버 패킷 포장지] 서버 -> 유니티로 가는 모든 패킷은 이 포장지에 담깁니다.
 // oneof = "아래 중 딱 하나만 들어 있다"는 뜻입니다. 유니티는 무엇이 들어 있는지 보고 처리합니다.
 type ServerMessage struct {
@@ -1654,6 +1772,7 @@ type ServerMessage struct {
 	//	*ServerMessage_CollectGem
 	//	*ServerMessage_LevelUpChoices
 	//	*ServerMessage_MatchEnd
+	//	*ServerMessage_MatchReward
 	Payload       isServerMessage_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1661,7 +1780,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_protocol_proto_msgTypes[22]
+	mi := &file_protocol_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1673,7 +1792,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[22]
+	mi := &file_protocol_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1686,7 +1805,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{22}
+	return file_protocol_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ServerMessage) GetPayload() isServerMessage_Payload {
@@ -1768,6 +1887,15 @@ func (x *ServerMessage) GetMatchEnd() *MatchEnd {
 	return nil
 }
 
+func (x *ServerMessage) GetMatchReward() *MatchRewardResult {
+	if x != nil {
+		if x, ok := x.Payload.(*ServerMessage_MatchReward); ok {
+			return x.MatchReward
+		}
+	}
+	return nil
+}
+
 type isServerMessage_Payload interface {
 	isServerMessage_Payload()
 }
@@ -1813,6 +1941,11 @@ type ServerMessage_MatchEnd struct {
 	MatchEnd *MatchEnd `protobuf:"bytes,8,opt,name=match_end,json=matchEnd,proto3,oneof"`
 }
 
+type ServerMessage_MatchReward struct {
+	// [25단계 추가] 매치 보상 DB 정산 완료 및 최신 유저 프로필 동기화입니다. (해당 플레이어에게만 전송)
+	MatchReward *MatchRewardResult `protobuf:"bytes,9,opt,name=match_reward,json=matchReward,proto3,oneof"`
+}
+
 func (*ServerMessage_Snapshot) isServerMessage_Payload() {}
 
 func (*ServerMessage_Enter) isServerMessage_Payload() {}
@@ -1828,6 +1961,8 @@ func (*ServerMessage_CollectGem) isServerMessage_Payload() {}
 func (*ServerMessage_LevelUpChoices) isServerMessage_Payload() {}
 
 func (*ServerMessage_MatchEnd) isServerMessage_Payload() {}
+
+func (*ServerMessage_MatchReward) isServerMessage_Payload() {}
 
 var File_protocol_proto protoreflect.FileDescriptor
 
@@ -1949,15 +2084,27 @@ const file_protocol_proto_rawDesc = "" +
 	"\fcollector_id\x18\x02 \x01(\x03R\vcollectorId\"U\n" +
 	"\x0eLevelUpChoices\x12(\n" +
 	"\x10target_player_id\x18\x01 \x01(\x03R\x0etargetPlayerId\x12\x19\n" +
-	"\bcard_ids\x18\x02 \x03(\tR\acardIds\"u\n" +
+	"\bcard_ids\x18\x02 \x03(\tR\acardIds\"\xbd\x01\n" +
 	"\tRankEntry\x12\x12\n" +
 	"\x04rank\x18\x01 \x01(\x05R\x04rank\x12\x1b\n" +
 	"\tplayer_id\x18\x02 \x01(\x03R\bplayerId\x12!\n" +
 	"\fsurvive_time\x18\x03 \x01(\x02R\vsurviveTime\x12\x14\n" +
-	"\x05kills\x18\x04 \x01(\x05R\x05kills\"T\n" +
+	"\x05kills\x18\x04 \x01(\x05R\x05kills\x12\x1f\n" +
+	"\vcoins_delta\x18\x05 \x01(\x03R\n" +
+	"coinsDelta\x12%\n" +
+	"\x0etrophies_delta\x18\x06 \x01(\x03R\rtrophiesDelta\"o\n" +
 	"\bMatchEnd\x12\x1b\n" +
 	"\twinner_id\x18\x01 \x01(\x03R\bwinnerId\x12+\n" +
-	"\brankings\x18\x02 \x03(\v2\x0f.game.RankEntryR\brankings\"\xb3\x03\n" +
+	"\brankings\x18\x02 \x03(\v2\x0f.game.RankEntryR\brankings\x12\x19\n" +
+	"\bmatch_id\x18\x03 \x01(\tR\amatchId\"\xe0\x01\n" +
+	"\x11MatchRewardResult\x12\x19\n" +
+	"\bmatch_id\x18\x01 \x01(\tR\amatchId\x12\x12\n" +
+	"\x04rank\x18\x02 \x01(\x05R\x04rank\x12\x1f\n" +
+	"\vcoins_delta\x18\x03 \x01(\x03R\n" +
+	"coinsDelta\x12%\n" +
+	"\x0etrophies_delta\x18\x04 \x01(\x03R\rtrophiesDelta\x12+\n" +
+	"\aprofile\x18\x05 \x01(\v2\x11.game.UserProfileR\aprofile\x12'\n" +
+	"\x0falready_settled\x18\x06 \x01(\bR\x0ealreadySettled\"\xf1\x03\n" +
 	"\rServerMessage\x120\n" +
 	"\bsnapshot\x18\x01 \x01(\v2\x12.game.RoomSnapshotH\x00R\bsnapshot\x12)\n" +
 	"\x05enter\x18\x02 \x01(\v2\x11.game.PlayerEnterH\x00R\x05enter\x12)\n" +
@@ -1969,7 +2116,8 @@ const file_protocol_proto_rawDesc = "" +
 	"\vcollect_gem\x18\x06 \x01(\v2\x10.game.CollectGemH\x00R\n" +
 	"collectGem\x12@\n" +
 	"\x10level_up_choices\x18\a \x01(\v2\x14.game.LevelUpChoicesH\x00R\x0elevelUpChoices\x12-\n" +
-	"\tmatch_end\x18\b \x01(\v2\x0e.game.MatchEndH\x00R\bmatchEndB\t\n" +
+	"\tmatch_end\x18\b \x01(\v2\x0e.game.MatchEndH\x00R\bmatchEnd\x12<\n" +
+	"\fmatch_reward\x18\t \x01(\v2\x17.game.MatchRewardResultH\x00R\vmatchRewardB\t\n" +
 	"\apayloadB'Z\x16gameserver/server;main\xaa\x02\fGameProtocolb\x06proto3"
 
 var (
@@ -1984,7 +2132,7 @@ func file_protocol_proto_rawDescGZIP() []byte {
 	return file_protocol_proto_rawDescData
 }
 
-var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_protocol_proto_goTypes = []any{
 	(*LoginRequest)(nil),       // 0: game.LoginRequest
 	(*UserProfile)(nil),        // 1: game.UserProfile
@@ -2008,7 +2156,8 @@ var file_protocol_proto_goTypes = []any{
 	(*LevelUpChoices)(nil),     // 19: game.LevelUpChoices
 	(*RankEntry)(nil),          // 20: game.RankEntry
 	(*MatchEnd)(nil),           // 21: game.MatchEnd
-	(*ServerMessage)(nil),      // 22: game.ServerMessage
+	(*MatchRewardResult)(nil),  // 22: game.MatchRewardResult
+	(*ServerMessage)(nil),      // 23: game.ServerMessage
 }
 var file_protocol_proto_depIdxs = []int32{
 	1,  // 0: game.LoginResponse.profile:type_name -> game.UserProfile
@@ -2029,19 +2178,21 @@ var file_protocol_proto_depIdxs = []int32{
 	15, // 15: game.RoomSnapshot.meteors:type_name -> game.MeteorZone
 	3,  // 16: game.SpawnGem.position:type_name -> game.Vector3
 	20, // 17: game.MatchEnd.rankings:type_name -> game.RankEntry
-	16, // 18: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
-	7,  // 19: game.ServerMessage.enter:type_name -> game.PlayerEnter
-	8,  // 20: game.ServerMessage.leave:type_name -> game.PlayerLeave
-	9,  // 21: game.ServerMessage.correction:type_name -> game.PositionCorrection
-	17, // 22: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
-	18, // 23: game.ServerMessage.collect_gem:type_name -> game.CollectGem
-	19, // 24: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
-	21, // 25: game.ServerMessage.match_end:type_name -> game.MatchEnd
-	26, // [26:26] is the sub-list for method output_type
-	26, // [26:26] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	1,  // 18: game.MatchRewardResult.profile:type_name -> game.UserProfile
+	16, // 19: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
+	7,  // 20: game.ServerMessage.enter:type_name -> game.PlayerEnter
+	8,  // 21: game.ServerMessage.leave:type_name -> game.PlayerLeave
+	9,  // 22: game.ServerMessage.correction:type_name -> game.PositionCorrection
+	17, // 23: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
+	18, // 24: game.ServerMessage.collect_gem:type_name -> game.CollectGem
+	19, // 25: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
+	21, // 26: game.ServerMessage.match_end:type_name -> game.MatchEnd
+	22, // 27: game.ServerMessage.match_reward:type_name -> game.MatchRewardResult
+	28, // [28:28] is the sub-list for method output_type
+	28, // [28:28] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_protocol_proto_init() }
@@ -2054,7 +2205,7 @@ func file_protocol_proto_init() {
 		(*ClientMessage_Attack)(nil),
 		(*ClientMessage_SelectCard)(nil),
 	}
-	file_protocol_proto_msgTypes[22].OneofWrappers = []any{
+	file_protocol_proto_msgTypes[23].OneofWrappers = []any{
 		(*ServerMessage_Snapshot)(nil),
 		(*ServerMessage_Enter)(nil),
 		(*ServerMessage_Leave)(nil),
@@ -2063,6 +2214,7 @@ func file_protocol_proto_init() {
 		(*ServerMessage_CollectGem)(nil),
 		(*ServerMessage_LevelUpChoices)(nil),
 		(*ServerMessage_MatchEnd)(nil),
+		(*ServerMessage_MatchReward)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2070,7 +2222,7 @@ func file_protocol_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_proto_rawDesc), len(file_protocol_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   23,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
