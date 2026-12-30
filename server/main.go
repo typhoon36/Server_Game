@@ -7,6 +7,7 @@ import (
 	"crypto/rand"     // 예측 불가능한 진짜 무작위 값을 만드는 도구입니다. (토큰 생성용)
 	"database/sql"    // 데이터베이스를 다루는 Go 표준 도구입니다.
 	"encoding/hex"    // 바이트 데이터를 16진수 글자로 바꾸는 도구입니다.
+	"encoding/json"   // [24단계] PostgreSQL JSONB 해금 아이템 목록을 파싱하는 도구입니다.
 	"errors"          // 오류의 종류를 비교하는 도구입니다.
 	"io"              // 데이터를 읽는 기본 도구입니다.
 	"log"             // 화면(터미널)에 기록을 남기는 도구입니다.
@@ -39,6 +40,13 @@ const (
 	pingInterval      = 15 * time.Second // 서버가 "살아 있나요?" 확인 신호를 보내는 간격입니다.
 	pongWait          = 45 * time.Second // 이 시간 동안 응답이 없으면 연결이 죽은 것으로 판단합니다.
 	sendQueueSize     = 64               // 접속자 한 명당 보낼 패킷을 쌓아 두는 대기열 크기입니다.
+)
+
+// [24단계] 유저 경제·커스터마이징 기본값 상수입니다.
+const (
+	defaultCharacterID  = "char_default"                    // 신규/기존 유저에게 기본 지급되는 캐릭터 ID입니다.
+	defaultSkinID       = "skin_default"                    // 신규/기존 유저에게 기본 지급되는 스킨 ID입니다.
+	defaultUnlockedJSON = `["char_default","skin_default"]` // 초기 해금 아이템 JSONB 기본값입니다.
 )
 
 // 고정 틱 관련 설정값 묶음입니다. (클라이언트도 반드시 같은 값을 써야 합니다)
@@ -448,20 +456,12 @@ func initStorage() {
 	}
 	log.Println("PostgreSQL 연결 성공") // 성공을 알립니다.
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // 테이블 생성에 줄 제한시간입니다.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // 테이블 생성 및 마이그레이션에 줄 제한시간입니다.
 	defer cancel()                                                           // 함수가 끝나면 정리합니다.
-	// 테이블이 없을 때만 만드는 SQL 입니다. (이미 있으면 아무 일도 하지 않습니다)
-	_, err = db.ExecContext(ctx, `
-		CREATE TABLE IF NOT EXISTS players (
-			id            BIGSERIAL    PRIMARY KEY,
-			device_id     VARCHAR(128) NOT NULL UNIQUE,
-			created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-			last_login_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
-		)`)
-	if err != nil { // 테이블 생성에 실패했다면
-		log.Fatal("players 테이블 생성 실패: ", err) // 이유를 기록하고 종료합니다.
+	if err = migratePlayersSchema(ctx, db); err != nil {
+		log.Fatal("players 테이블 준비/마이그레이션 실패: ", err) // 이유를 기록하고 종료합니다.
 	}
-	log.Println("players 테이블 준비 완료") // 성공을 알립니다.
+	log.Println("players 테이블 및 경제 스키마 준비 완료") // 성공을 알립니다.
 
 	rdb = redis.NewClient(&redis.Options{Addr: redisAddr, Password: redisPassword}) // Redis 연결 통로를 만듭니다.
 	deadline = time.Now().Add(startupWait)                                          // Redis 용 마감 시각을 새로 정합니다.
@@ -481,17 +481,156 @@ func initStorage() {
 	log.Println("Redis 연결 성공") // 성공을 알립니다.
 }
 
-// 기기 ID 로 유저를 찾고, 없으면 새로 가입시켜서 플레이어 번호를 돌려주는 함수입니다.
-func getOrCreatePlayer(ctx context.Context, deviceID string) (int64, error) {
-	var playerID int64 // 결과 번호를 담을 변수입니다.
-	// INSERT 를 시도하되, 이미 있으면 마지막 로그인 시각만 갱신하고 두 경우 모두 번호를 돌려받습니다.
+// [24단계] PostgreSQL players 테이블에서 읽어 오는 유저 경제·커스터마이징 프로필입니다.
+type PlayerProfile struct {
+	ID                int64
+	Coins             int64
+	Gems              int64
+	Trophies          int64
+	UnlockedItems     []string
+	EquippedCharacter string
+	EquippedSkin      string
+}
+
+// PlayerProfile 을 Protobuf UserProfile 메시지로 변환합니다.
+func (p *PlayerProfile) toProto() *UserProfile {
+	if p == nil {
+		return nil
+	}
+	unlockedCopy := make([]string, len(p.UnlockedItems))
+	copy(unlockedCopy, p.UnlockedItems)
+	return &UserProfile{
+		Coins:             p.Coins,
+		Gems:              p.Gems,
+		Trophies:          p.Trophies,
+		UnlockedItems:     unlockedCopy,
+		EquippedCharacter: p.EquippedCharacter,
+		EquippedSkin:      p.EquippedSkin,
+	}
+}
+
+// [24단계] 신규 DB 테이블 생성과 기존 DB 멱등 컬럼 추가(ALTER TABLE IF NOT EXISTS)를 함께 수행합니다.
+func migratePlayersSchema(ctx context.Context, database *sql.DB) error {
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS players (
+			id                 BIGSERIAL    PRIMARY KEY,
+			device_id          VARCHAR(128) NOT NULL UNIQUE,
+			created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+			last_login_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+			coins              BIGINT       NOT NULL DEFAULT 0 CHECK (coins >= 0),
+			gems               BIGINT       NOT NULL DEFAULT 0 CHECK (gems >= 0),
+			trophies           BIGINT       NOT NULL DEFAULT 0 CHECK (trophies >= 0),
+			unlocked_items     JSONB        NOT NULL DEFAULT '` + defaultUnlockedJSON + `'::jsonb,
+			equipped_character VARCHAR(64)  NOT NULL DEFAULT '` + defaultCharacterID + `',
+			equipped_skin      VARCHAR(64)  NOT NULL DEFAULT '` + defaultSkinID + `'
+		)`,
+		`ALTER TABLE players ADD COLUMN IF NOT EXISTS coins BIGINT NOT NULL DEFAULT 0 CHECK (coins >= 0)`,
+		`ALTER TABLE players ADD COLUMN IF NOT EXISTS gems BIGINT NOT NULL DEFAULT 0 CHECK (gems >= 0)`,
+		`ALTER TABLE players ADD COLUMN IF NOT EXISTS trophies BIGINT NOT NULL DEFAULT 0 CHECK (trophies >= 0)`,
+		`ALTER TABLE players ADD COLUMN IF NOT EXISTS unlocked_items JSONB NOT NULL DEFAULT '` + defaultUnlockedJSON + `'::jsonb`,
+		`ALTER TABLE players ADD COLUMN IF NOT EXISTS equipped_character VARCHAR(64) NOT NULL DEFAULT '` + defaultCharacterID + `'`,
+		`ALTER TABLE players ADD COLUMN IF NOT EXISTS equipped_skin VARCHAR(64) NOT NULL DEFAULT '` + defaultSkinID + `'`,
+		`UPDATE players SET unlocked_items = '` + defaultUnlockedJSON + `'::jsonb
+		 WHERE unlocked_items IS NULL OR jsonb_typeof(unlocked_items) <> 'array' OR jsonb_array_length(unlocked_items) = 0`,
+		`UPDATE players SET equipped_character = '` + defaultCharacterID + `' WHERE equipped_character = ''`,
+		`UPDATE players SET equipped_skin = '` + defaultSkinID + `' WHERE equipped_skin = ''`,
+	}
+	for _, stmt := range statements {
+		if _, err := database.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// JSONB 바이트 배열을 해금 아이템 ID 슬라이스로 파싱하고 기본 아이템을 보장합니다.
+func parseUnlockedItems(raw []byte) []string {
+	var parsed []string
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			log.Printf("[DB] unlocked_items JSON 파싱 경고(기본값으로 복구): %v", err)
+			parsed = nil
+		}
+	}
+	return normalizeUnlockedItems(parsed)
+}
+
+// 공백/중복 항목을 제거하고 기본 캐릭터·스킨이 항상 포함되도록 정규화합니다.
+func normalizeUnlockedItems(items []string) []string {
+	seen := make(map[string]struct{}, len(items)+2)
+	out := make([]string, 0, len(items)+2)
+
+	addIfValid := func(raw string) {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			return
+		}
+		if _, exists := seen[id]; exists {
+			return
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+
+	for _, item := range items {
+		addIfValid(item)
+	}
+	// 기본 캐릭터와 기본 스킨은 어떤 경우에도 보유 목록에 존재하도록 보장합니다.
+	addIfValid(defaultCharacterID)
+	addIfValid(defaultSkinID)
+	return out
+}
+
+// DB 에서 읽은 프로필의 음수/빈 문자열/기본 아이템 누락을 안전하게 보정합니다.
+func normalizePlayerProfile(p *PlayerProfile) {
+	if p == nil {
+		return
+	}
+	if p.Coins < 0 {
+		p.Coins = 0
+	}
+	if p.Gems < 0 {
+		p.Gems = 0
+	}
+	if p.Trophies < 0 {
+		p.Trophies = 0
+	}
+	p.UnlockedItems = normalizeUnlockedItems(p.UnlockedItems)
+	p.EquippedCharacter = strings.TrimSpace(p.EquippedCharacter)
+	if p.EquippedCharacter == "" {
+		p.EquippedCharacter = defaultCharacterID
+	}
+	p.EquippedSkin = strings.TrimSpace(p.EquippedSkin)
+	if p.EquippedSkin == "" {
+		p.EquippedSkin = defaultSkinID
+	}
+}
+
+// 기기 ID 로 유저를 찾고, 없으면 새로 가입시켜서 플레이어 번호와 경제·장착 프로필을 돌려주는 함수입니다.
+func getOrCreatePlayer(ctx context.Context, deviceID string) (*PlayerProfile, error) {
+	profile := &PlayerProfile{}
+	var unlockedRaw []byte
+	// INSERT 를 시도하되, 이미 있으면 마지막 로그인 시각만 갱신하고 단일 쿼리로 전체 프로필을 돌려받습니다.
 	err := db.QueryRowContext(ctx,
 		`INSERT INTO players (device_id) VALUES ($1)
 		 ON CONFLICT (device_id) DO UPDATE SET last_login_at = NOW()
-		 RETURNING id`,
+		 RETURNING id, coins, gems, trophies, unlocked_items, equipped_character, equipped_skin`,
 		deviceID, // $1 자리에 들어갈 값입니다. (SQL 주입 공격을 막기 위해 글자에 직접 붙이지 않습니다)
-	).Scan(&playerID) // 돌려받은 번호를 변수에 담습니다.
-	return playerID, err // 번호와 오류를 돌려줍니다.
+	).Scan(
+		&profile.ID,
+		&profile.Coins,
+		&profile.Gems,
+		&profile.Trophies,
+		&unlockedRaw,
+		&profile.EquippedCharacter,
+		&profile.EquippedSkin,
+	)
+	if err != nil {
+		return nil, err
+	}
+	profile.UnlockedItems = parseUnlockedItems(unlockedRaw)
+	normalizePlayerProfile(profile)
+	return profile, nil
 }
 
 // 추측이 불가능한 무작위 세션 토큰(입장 팔찌)을 만드는 함수입니다.
@@ -2652,23 +2791,26 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		ctx, cancel := context.WithTimeout(r.Context(), dbTimeout) // DB 작업 제한시간을 정합니다.
 		defer cancel()                                             // 함수가 끝나면 정리합니다.
-		playerID, dbErr := getOrCreatePlayer(ctx, req.DeviceId)    // [PostgreSQL] 유저를 찾거나 가입시킵니다.
+		profile, dbErr := getOrCreatePlayer(ctx, req.DeviceId)     // [PostgreSQL] 유저 프로필을 조회하거나 기본 재화/아이템으로 가입시킵니다.
 		if dbErr != nil {                                          // 실패했다면
 			log.Println("[DB] 유저 조회/가입 실패:", dbErr)                                   // 이유를 기록합니다.
 			http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable) // 503 을 돌려줍니다.
 			return                                                                    // 끝냅니다.
 		}
-		token, tokenErr := issueToken(ctx, playerID) // [Redis] 새 토큰을 발급합니다.
-		if tokenErr != nil {                         // 실패했다면
+		token, tokenErr := issueToken(ctx, profile.ID) // [Redis] 새 토큰을 발급합니다.
+		if tokenErr != nil {                           // 실패했다면
 			log.Println("[Redis] 토큰 발급 실패:", tokenErr)                                // 이유를 기록합니다.
 			http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable) // 503 을 돌려줍니다.
 			return                                                                    // 끝냅니다.
 		}
-		res.Success = true                                                                           // 성공으로 표시합니다.
-		res.PlayerId = playerID                                                                      // 플레이어 번호를 담습니다.
-		res.SessionToken = token                                                                     // 세션 토큰을 담습니다.
-		res.Message = "로그인 성공"                                                                       // 안내 문구입니다.
-		log.Printf("로그인: IP=%s, 기기=%s, 플레이어번호=%d, 토큰 유효시간=%v", ip, req.DeviceId, playerID, tokenTTL) // 기록을 남깁니다. (토큰은 기록하지 않습니다)
+		res.Success = true               // 성공으로 표시합니다.
+		res.PlayerId = profile.ID        // 플레이어 번호를 담습니다.
+		res.SessionToken = token         // 세션 토큰을 담습니다.
+		res.Message = "로그인 성공"           // 안내 문구입니다.
+		res.Profile = profile.toProto()  // [24단계] 경제·재화·장착 프로필을 함께 동기화합니다.
+		log.Printf("로그인: IP=%s, 기기=%s, 플레이어번호=%d, 코인=%d, 젬=%d, 트로피=%d, 장착=(%s/%s), 해금=%d개, 토큰 유효시간=%v",
+			ip, req.DeviceId, profile.ID, profile.Coins, profile.Gems, profile.Trophies,
+			profile.EquippedCharacter, profile.EquippedSkin, len(profile.UnlockedItems), tokenTTL) // 기록을 남깁니다. (토큰은 기록하지 않습니다)
 	}
 	out, err := proto.Marshal(res) // 응답을 포장합니다.
 	if err != nil {                // 실패했다면

@@ -71,6 +71,97 @@ func (x *LoginRequest) GetDeviceId() string {
 	return ""
 }
 
+// [24단계 추가] 유저 경제·재화·트로피·커스터마이징(캐릭터/스킨) 프로필 동기화 데이터입니다.
+type UserProfile struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 기본 재화입니다. (기본값 0)
+	Coins int64 `protobuf:"varint,1,opt,name=coins,proto3" json:"coins,omitempty"`
+	// 프리미엄 재화입니다. (기본값 0)
+	Gems int64 `protobuf:"varint,2,opt,name=gems,proto3" json:"gems,omitempty"`
+	// 트로피 점수입니다. (기본값 0)
+	Trophies int64 `protobuf:"varint,3,opt,name=trophies,proto3" json:"trophies,omitempty"`
+	// 해금된 캐릭터 및 스킨 ID 목록입니다. (초기 기본값: ["char_default", "skin_default"])
+	UnlockedItems []string `protobuf:"bytes,4,rep,name=unlocked_items,json=unlockedItems,proto3" json:"unlocked_items,omitempty"`
+	// 현재 장착 중인 캐릭터 ID입니다. (기본값: "char_default")
+	EquippedCharacter string `protobuf:"bytes,5,opt,name=equipped_character,json=equippedCharacter,proto3" json:"equipped_character,omitempty"`
+	// 현재 장착 중인 스킨 ID입니다. (기본값: "skin_default")
+	EquippedSkin  string `protobuf:"bytes,6,opt,name=equipped_skin,json=equippedSkin,proto3" json:"equipped_skin,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserProfile) Reset() {
+	*x = UserProfile{}
+	mi := &file_protocol_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserProfile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserProfile) ProtoMessage() {}
+
+func (x *UserProfile) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserProfile.ProtoReflect.Descriptor instead.
+func (*UserProfile) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *UserProfile) GetCoins() int64 {
+	if x != nil {
+		return x.Coins
+	}
+	return 0
+}
+
+func (x *UserProfile) GetGems() int64 {
+	if x != nil {
+		return x.Gems
+	}
+	return 0
+}
+
+func (x *UserProfile) GetTrophies() int64 {
+	if x != nil {
+		return x.Trophies
+	}
+	return 0
+}
+
+func (x *UserProfile) GetUnlockedItems() []string {
+	if x != nil {
+		return x.UnlockedItems
+	}
+	return nil
+}
+
+func (x *UserProfile) GetEquippedCharacter() string {
+	if x != nil {
+		return x.EquippedCharacter
+	}
+	return ""
+}
+
+func (x *UserProfile) GetEquippedSkin() string {
+	if x != nil {
+		return x.EquippedSkin
+	}
+	return ""
+}
+
 // [로그인 응답] 서버 -> 유니티: "결과는 이렇습니다"
 type LoginResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -81,14 +172,16 @@ type LoginResponse struct {
 	// 결과 안내 문구입니다. (예: "로그인 성공")
 	Message string `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
 	// 서버가 발급하는 입장 팔찌(세션 토큰)입니다. 웹소켓 접속 때 제출해야 합니다.
-	SessionToken  string `protobuf:"bytes,4,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
+	SessionToken string `protobuf:"bytes,4,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
+	// [24단계 추가] 로그인 시 서버 PostgreSQL 에서 동기화되는 유저 경제·장착 프로필입니다.
+	Profile       *UserProfile `protobuf:"bytes,5,opt,name=profile,proto3" json:"profile,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *LoginResponse) Reset() {
 	*x = LoginResponse{}
-	mi := &file_protocol_proto_msgTypes[1]
+	mi := &file_protocol_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -100,7 +193,7 @@ func (x *LoginResponse) String() string {
 func (*LoginResponse) ProtoMessage() {}
 
 func (x *LoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[1]
+	mi := &file_protocol_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -113,7 +206,7 @@ func (x *LoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginResponse.ProtoReflect.Descriptor instead.
 func (*LoginResponse) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{1}
+	return file_protocol_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *LoginResponse) GetSuccess() bool {
@@ -144,6 +237,13 @@ func (x *LoginResponse) GetSessionToken() string {
 	return ""
 }
 
+func (x *LoginResponse) GetProfile() *UserProfile {
+	if x != nil {
+		return x.Profile
+	}
+	return nil
+}
+
 // [3D 좌표] X, Y, Z 위치 값을 하나로 묶은 보조 양식입니다. (탑다운 게임에서는 주로 X, Z 평면을 씁니다)
 type Vector3 struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -159,7 +259,7 @@ type Vector3 struct {
 
 func (x *Vector3) Reset() {
 	*x = Vector3{}
-	mi := &file_protocol_proto_msgTypes[2]
+	mi := &file_protocol_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -171,7 +271,7 @@ func (x *Vector3) String() string {
 func (*Vector3) ProtoMessage() {}
 
 func (x *Vector3) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[2]
+	mi := &file_protocol_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -184,7 +284,7 @@ func (x *Vector3) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Vector3.ProtoReflect.Descriptor instead.
 func (*Vector3) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{2}
+	return file_protocol_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Vector3) GetX() float32 {
@@ -221,7 +321,7 @@ type MoveSync struct {
 
 func (x *MoveSync) Reset() {
 	*x = MoveSync{}
-	mi := &file_protocol_proto_msgTypes[3]
+	mi := &file_protocol_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -233,7 +333,7 @@ func (x *MoveSync) String() string {
 func (*MoveSync) ProtoMessage() {}
 
 func (x *MoveSync) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[3]
+	mi := &file_protocol_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -246,7 +346,7 @@ func (x *MoveSync) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveSync.ProtoReflect.Descriptor instead.
 func (*MoveSync) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{3}
+	return file_protocol_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *MoveSync) GetPlayerId() int64 {
@@ -278,7 +378,7 @@ type PlayerInput struct {
 
 func (x *PlayerInput) Reset() {
 	*x = PlayerInput{}
-	mi := &file_protocol_proto_msgTypes[4]
+	mi := &file_protocol_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -290,7 +390,7 @@ func (x *PlayerInput) String() string {
 func (*PlayerInput) ProtoMessage() {}
 
 func (x *PlayerInput) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[4]
+	mi := &file_protocol_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -303,7 +403,7 @@ func (x *PlayerInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerInput.ProtoReflect.Descriptor instead.
 func (*PlayerInput) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{4}
+	return file_protocol_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PlayerInput) GetInputX() float32 {
@@ -362,7 +462,7 @@ type PlayerState struct {
 
 func (x *PlayerState) Reset() {
 	*x = PlayerState{}
-	mi := &file_protocol_proto_msgTypes[5]
+	mi := &file_protocol_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -374,7 +474,7 @@ func (x *PlayerState) String() string {
 func (*PlayerState) ProtoMessage() {}
 
 func (x *PlayerState) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[5]
+	mi := &file_protocol_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -387,7 +487,7 @@ func (x *PlayerState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerState.ProtoReflect.Descriptor instead.
 func (*PlayerState) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{5}
+	return file_protocol_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *PlayerState) GetPlayerId() int64 {
@@ -487,7 +587,7 @@ type PlayerEnter struct {
 
 func (x *PlayerEnter) Reset() {
 	*x = PlayerEnter{}
-	mi := &file_protocol_proto_msgTypes[6]
+	mi := &file_protocol_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -499,7 +599,7 @@ func (x *PlayerEnter) String() string {
 func (*PlayerEnter) ProtoMessage() {}
 
 func (x *PlayerEnter) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[6]
+	mi := &file_protocol_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -512,7 +612,7 @@ func (x *PlayerEnter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerEnter.ProtoReflect.Descriptor instead.
 func (*PlayerEnter) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{6}
+	return file_protocol_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *PlayerEnter) GetPlayerId() int64 {
@@ -540,7 +640,7 @@ type PlayerLeave struct {
 
 func (x *PlayerLeave) Reset() {
 	*x = PlayerLeave{}
-	mi := &file_protocol_proto_msgTypes[7]
+	mi := &file_protocol_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -552,7 +652,7 @@ func (x *PlayerLeave) String() string {
 func (*PlayerLeave) ProtoMessage() {}
 
 func (x *PlayerLeave) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[7]
+	mi := &file_protocol_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -565,7 +665,7 @@ func (x *PlayerLeave) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerLeave.ProtoReflect.Descriptor instead.
 func (*PlayerLeave) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{7}
+	return file_protocol_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *PlayerLeave) GetPlayerId() int64 {
@@ -586,7 +686,7 @@ type PositionCorrection struct {
 
 func (x *PositionCorrection) Reset() {
 	*x = PositionCorrection{}
-	mi := &file_protocol_proto_msgTypes[8]
+	mi := &file_protocol_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -598,7 +698,7 @@ func (x *PositionCorrection) String() string {
 func (*PositionCorrection) ProtoMessage() {}
 
 func (x *PositionCorrection) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[8]
+	mi := &file_protocol_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -611,7 +711,7 @@ func (x *PositionCorrection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PositionCorrection.ProtoReflect.Descriptor instead.
 func (*PositionCorrection) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{8}
+	return file_protocol_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PositionCorrection) GetPosition() *Vector3 {
@@ -636,7 +736,7 @@ type PlayerAttack struct {
 
 func (x *PlayerAttack) Reset() {
 	*x = PlayerAttack{}
-	mi := &file_protocol_proto_msgTypes[9]
+	mi := &file_protocol_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -648,7 +748,7 @@ func (x *PlayerAttack) String() string {
 func (*PlayerAttack) ProtoMessage() {}
 
 func (x *PlayerAttack) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[9]
+	mi := &file_protocol_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -661,7 +761,7 @@ func (x *PlayerAttack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerAttack.ProtoReflect.Descriptor instead.
 func (*PlayerAttack) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{9}
+	return file_protocol_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PlayerAttack) GetDirX() float32 {
@@ -697,7 +797,7 @@ type SelectCard struct {
 
 func (x *SelectCard) Reset() {
 	*x = SelectCard{}
-	mi := &file_protocol_proto_msgTypes[10]
+	mi := &file_protocol_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -709,7 +809,7 @@ func (x *SelectCard) String() string {
 func (*SelectCard) ProtoMessage() {}
 
 func (x *SelectCard) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[10]
+	mi := &file_protocol_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -722,7 +822,7 @@ func (x *SelectCard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SelectCard.ProtoReflect.Descriptor instead.
 func (*SelectCard) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{10}
+	return file_protocol_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SelectCard) GetCardIndex() int32 {
@@ -748,7 +848,7 @@ type ClientMessage struct {
 
 func (x *ClientMessage) Reset() {
 	*x = ClientMessage{}
-	mi := &file_protocol_proto_msgTypes[11]
+	mi := &file_protocol_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -760,7 +860,7 @@ func (x *ClientMessage) String() string {
 func (*ClientMessage) ProtoMessage() {}
 
 func (x *ClientMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[11]
+	mi := &file_protocol_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -773,7 +873,7 @@ func (x *ClientMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientMessage.ProtoReflect.Descriptor instead.
 func (*ClientMessage) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{11}
+	return file_protocol_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ClientMessage) GetPayload() isClientMessage_Payload {
@@ -852,7 +952,7 @@ type ProjectileState struct {
 
 func (x *ProjectileState) Reset() {
 	*x = ProjectileState{}
-	mi := &file_protocol_proto_msgTypes[12]
+	mi := &file_protocol_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +964,7 @@ func (x *ProjectileState) String() string {
 func (*ProjectileState) ProtoMessage() {}
 
 func (x *ProjectileState) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[12]
+	mi := &file_protocol_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +977,7 @@ func (x *ProjectileState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectileState.ProtoReflect.Descriptor instead.
 func (*ProjectileState) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{12}
+	return file_protocol_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ProjectileState) GetProjectileId() int64 {
@@ -940,7 +1040,7 @@ type MobState struct {
 
 func (x *MobState) Reset() {
 	*x = MobState{}
-	mi := &file_protocol_proto_msgTypes[13]
+	mi := &file_protocol_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -952,7 +1052,7 @@ func (x *MobState) String() string {
 func (*MobState) ProtoMessage() {}
 
 func (x *MobState) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[13]
+	mi := &file_protocol_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -965,7 +1065,7 @@ func (x *MobState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MobState.ProtoReflect.Descriptor instead.
 func (*MobState) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{13}
+	return file_protocol_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *MobState) GetMobId() int64 {
@@ -1060,7 +1160,7 @@ type MeteorZone struct {
 
 func (x *MeteorZone) Reset() {
 	*x = MeteorZone{}
-	mi := &file_protocol_proto_msgTypes[14]
+	mi := &file_protocol_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1072,7 +1172,7 @@ func (x *MeteorZone) String() string {
 func (*MeteorZone) ProtoMessage() {}
 
 func (x *MeteorZone) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[14]
+	mi := &file_protocol_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1085,7 +1185,7 @@ func (x *MeteorZone) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MeteorZone.ProtoReflect.Descriptor instead.
 func (*MeteorZone) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{14}
+	return file_protocol_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *MeteorZone) GetPosition() *Vector3 {
@@ -1139,7 +1239,7 @@ type RoomSnapshot struct {
 
 func (x *RoomSnapshot) Reset() {
 	*x = RoomSnapshot{}
-	mi := &file_protocol_proto_msgTypes[15]
+	mi := &file_protocol_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1151,7 +1251,7 @@ func (x *RoomSnapshot) String() string {
 func (*RoomSnapshot) ProtoMessage() {}
 
 func (x *RoomSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[15]
+	mi := &file_protocol_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1164,7 +1264,7 @@ func (x *RoomSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoomSnapshot.ProtoReflect.Descriptor instead.
 func (*RoomSnapshot) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{15}
+	return file_protocol_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RoomSnapshot) GetPlayers() []*PlayerState {
@@ -1252,7 +1352,7 @@ type SpawnGem struct {
 
 func (x *SpawnGem) Reset() {
 	*x = SpawnGem{}
-	mi := &file_protocol_proto_msgTypes[16]
+	mi := &file_protocol_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1264,7 +1364,7 @@ func (x *SpawnGem) String() string {
 func (*SpawnGem) ProtoMessage() {}
 
 func (x *SpawnGem) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[16]
+	mi := &file_protocol_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1277,7 +1377,7 @@ func (x *SpawnGem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpawnGem.ProtoReflect.Descriptor instead.
 func (*SpawnGem) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{16}
+	return file_protocol_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SpawnGem) GetGemId() int64 {
@@ -1314,7 +1414,7 @@ type CollectGem struct {
 
 func (x *CollectGem) Reset() {
 	*x = CollectGem{}
-	mi := &file_protocol_proto_msgTypes[17]
+	mi := &file_protocol_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1326,7 +1426,7 @@ func (x *CollectGem) String() string {
 func (*CollectGem) ProtoMessage() {}
 
 func (x *CollectGem) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[17]
+	mi := &file_protocol_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1339,7 +1439,7 @@ func (x *CollectGem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectGem.ProtoReflect.Descriptor instead.
 func (*CollectGem) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{17}
+	return file_protocol_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CollectGem) GetGemId() int64 {
@@ -1370,7 +1470,7 @@ type LevelUpChoices struct {
 
 func (x *LevelUpChoices) Reset() {
 	*x = LevelUpChoices{}
-	mi := &file_protocol_proto_msgTypes[18]
+	mi := &file_protocol_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1382,7 +1482,7 @@ func (x *LevelUpChoices) String() string {
 func (*LevelUpChoices) ProtoMessage() {}
 
 func (x *LevelUpChoices) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[18]
+	mi := &file_protocol_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1395,7 +1495,7 @@ func (x *LevelUpChoices) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LevelUpChoices.ProtoReflect.Descriptor instead.
 func (*LevelUpChoices) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{18}
+	return file_protocol_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *LevelUpChoices) GetTargetPlayerId() int64 {
@@ -1429,7 +1529,7 @@ type RankEntry struct {
 
 func (x *RankEntry) Reset() {
 	*x = RankEntry{}
-	mi := &file_protocol_proto_msgTypes[19]
+	mi := &file_protocol_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1441,7 +1541,7 @@ func (x *RankEntry) String() string {
 func (*RankEntry) ProtoMessage() {}
 
 func (x *RankEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[19]
+	mi := &file_protocol_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1454,7 +1554,7 @@ func (x *RankEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RankEntry.ProtoReflect.Descriptor instead.
 func (*RankEntry) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{19}
+	return file_protocol_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RankEntry) GetRank() int32 {
@@ -1498,7 +1598,7 @@ type MatchEnd struct {
 
 func (x *MatchEnd) Reset() {
 	*x = MatchEnd{}
-	mi := &file_protocol_proto_msgTypes[20]
+	mi := &file_protocol_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1510,7 +1610,7 @@ func (x *MatchEnd) String() string {
 func (*MatchEnd) ProtoMessage() {}
 
 func (x *MatchEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[20]
+	mi := &file_protocol_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1523,7 +1623,7 @@ func (x *MatchEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MatchEnd.ProtoReflect.Descriptor instead.
 func (*MatchEnd) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{20}
+	return file_protocol_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *MatchEnd) GetWinnerId() int64 {
@@ -1561,7 +1661,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_protocol_proto_msgTypes[21]
+	mi := &file_protocol_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1573,7 +1673,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[21]
+	mi := &file_protocol_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1586,7 +1686,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{21}
+	return file_protocol_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ServerMessage) GetPayload() isServerMessage_Payload {
@@ -1735,12 +1835,20 @@ const file_protocol_proto_rawDesc = "" +
 	"\n" +
 	"\x0eprotocol.proto\x12\x04game\"+\n" +
 	"\fLoginRequest\x12\x1b\n" +
-	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\"\x85\x01\n" +
+	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\"\xce\x01\n" +
+	"\vUserProfile\x12\x14\n" +
+	"\x05coins\x18\x01 \x01(\x03R\x05coins\x12\x12\n" +
+	"\x04gems\x18\x02 \x01(\x03R\x04gems\x12\x1a\n" +
+	"\btrophies\x18\x03 \x01(\x03R\btrophies\x12%\n" +
+	"\x0eunlocked_items\x18\x04 \x03(\tR\runlockedItems\x12-\n" +
+	"\x12equipped_character\x18\x05 \x01(\tR\x11equippedCharacter\x12#\n" +
+	"\requipped_skin\x18\x06 \x01(\tR\fequippedSkin\"\xb2\x01\n" +
 	"\rLoginResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x1b\n" +
 	"\tplayer_id\x18\x02 \x01(\x03R\bplayerId\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12#\n" +
-	"\rsession_token\x18\x04 \x01(\tR\fsessionToken\"3\n" +
+	"\rsession_token\x18\x04 \x01(\tR\fsessionToken\x12+\n" +
+	"\aprofile\x18\x05 \x01(\v2\x11.game.UserProfileR\aprofile\"3\n" +
 	"\aVector3\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x02R\x01x\x12\f\n" +
 	"\x01y\x18\x02 \x01(\x02R\x01y\x12\f\n" +
@@ -1876,62 +1984,64 @@ func file_protocol_proto_rawDescGZIP() []byte {
 	return file_protocol_proto_rawDescData
 }
 
-var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_protocol_proto_goTypes = []any{
 	(*LoginRequest)(nil),       // 0: game.LoginRequest
-	(*LoginResponse)(nil),      // 1: game.LoginResponse
-	(*Vector3)(nil),            // 2: game.Vector3
-	(*MoveSync)(nil),           // 3: game.MoveSync
-	(*PlayerInput)(nil),        // 4: game.PlayerInput
-	(*PlayerState)(nil),        // 5: game.PlayerState
-	(*PlayerEnter)(nil),        // 6: game.PlayerEnter
-	(*PlayerLeave)(nil),        // 7: game.PlayerLeave
-	(*PositionCorrection)(nil), // 8: game.PositionCorrection
-	(*PlayerAttack)(nil),       // 9: game.PlayerAttack
-	(*SelectCard)(nil),         // 10: game.SelectCard
-	(*ClientMessage)(nil),      // 11: game.ClientMessage
-	(*ProjectileState)(nil),    // 12: game.ProjectileState
-	(*MobState)(nil),           // 13: game.MobState
-	(*MeteorZone)(nil),         // 14: game.MeteorZone
-	(*RoomSnapshot)(nil),       // 15: game.RoomSnapshot
-	(*SpawnGem)(nil),           // 16: game.SpawnGem
-	(*CollectGem)(nil),         // 17: game.CollectGem
-	(*LevelUpChoices)(nil),     // 18: game.LevelUpChoices
-	(*RankEntry)(nil),          // 19: game.RankEntry
-	(*MatchEnd)(nil),           // 20: game.MatchEnd
-	(*ServerMessage)(nil),      // 21: game.ServerMessage
+	(*UserProfile)(nil),        // 1: game.UserProfile
+	(*LoginResponse)(nil),      // 2: game.LoginResponse
+	(*Vector3)(nil),            // 3: game.Vector3
+	(*MoveSync)(nil),           // 4: game.MoveSync
+	(*PlayerInput)(nil),        // 5: game.PlayerInput
+	(*PlayerState)(nil),        // 6: game.PlayerState
+	(*PlayerEnter)(nil),        // 7: game.PlayerEnter
+	(*PlayerLeave)(nil),        // 8: game.PlayerLeave
+	(*PositionCorrection)(nil), // 9: game.PositionCorrection
+	(*PlayerAttack)(nil),       // 10: game.PlayerAttack
+	(*SelectCard)(nil),         // 11: game.SelectCard
+	(*ClientMessage)(nil),      // 12: game.ClientMessage
+	(*ProjectileState)(nil),    // 13: game.ProjectileState
+	(*MobState)(nil),           // 14: game.MobState
+	(*MeteorZone)(nil),         // 15: game.MeteorZone
+	(*RoomSnapshot)(nil),       // 16: game.RoomSnapshot
+	(*SpawnGem)(nil),           // 17: game.SpawnGem
+	(*CollectGem)(nil),         // 18: game.CollectGem
+	(*LevelUpChoices)(nil),     // 19: game.LevelUpChoices
+	(*RankEntry)(nil),          // 20: game.RankEntry
+	(*MatchEnd)(nil),           // 21: game.MatchEnd
+	(*ServerMessage)(nil),      // 22: game.ServerMessage
 }
 var file_protocol_proto_depIdxs = []int32{
-	2,  // 0: game.MoveSync.position:type_name -> game.Vector3
-	2,  // 1: game.PlayerState.position:type_name -> game.Vector3
-	2,  // 2: game.PlayerEnter.position:type_name -> game.Vector3
-	2,  // 3: game.PositionCorrection.position:type_name -> game.Vector3
-	4,  // 4: game.ClientMessage.input:type_name -> game.PlayerInput
-	9,  // 5: game.ClientMessage.attack:type_name -> game.PlayerAttack
-	10, // 6: game.ClientMessage.select_card:type_name -> game.SelectCard
-	2,  // 7: game.ProjectileState.position:type_name -> game.Vector3
-	2,  // 8: game.MobState.position:type_name -> game.Vector3
-	2,  // 9: game.MobState.target_position:type_name -> game.Vector3
-	2,  // 10: game.MeteorZone.position:type_name -> game.Vector3
-	5,  // 11: game.RoomSnapshot.players:type_name -> game.PlayerState
-	12, // 12: game.RoomSnapshot.projectiles:type_name -> game.ProjectileState
-	13, // 13: game.RoomSnapshot.mobs:type_name -> game.MobState
-	14, // 14: game.RoomSnapshot.meteors:type_name -> game.MeteorZone
-	2,  // 15: game.SpawnGem.position:type_name -> game.Vector3
-	19, // 16: game.MatchEnd.rankings:type_name -> game.RankEntry
-	15, // 17: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
-	6,  // 18: game.ServerMessage.enter:type_name -> game.PlayerEnter
-	7,  // 19: game.ServerMessage.leave:type_name -> game.PlayerLeave
-	8,  // 20: game.ServerMessage.correction:type_name -> game.PositionCorrection
-	16, // 21: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
-	17, // 22: game.ServerMessage.collect_gem:type_name -> game.CollectGem
-	18, // 23: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
-	20, // 24: game.ServerMessage.match_end:type_name -> game.MatchEnd
-	25, // [25:25] is the sub-list for method output_type
-	25, // [25:25] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	1,  // 0: game.LoginResponse.profile:type_name -> game.UserProfile
+	3,  // 1: game.MoveSync.position:type_name -> game.Vector3
+	3,  // 2: game.PlayerState.position:type_name -> game.Vector3
+	3,  // 3: game.PlayerEnter.position:type_name -> game.Vector3
+	3,  // 4: game.PositionCorrection.position:type_name -> game.Vector3
+	5,  // 5: game.ClientMessage.input:type_name -> game.PlayerInput
+	10, // 6: game.ClientMessage.attack:type_name -> game.PlayerAttack
+	11, // 7: game.ClientMessage.select_card:type_name -> game.SelectCard
+	3,  // 8: game.ProjectileState.position:type_name -> game.Vector3
+	3,  // 9: game.MobState.position:type_name -> game.Vector3
+	3,  // 10: game.MobState.target_position:type_name -> game.Vector3
+	3,  // 11: game.MeteorZone.position:type_name -> game.Vector3
+	6,  // 12: game.RoomSnapshot.players:type_name -> game.PlayerState
+	13, // 13: game.RoomSnapshot.projectiles:type_name -> game.ProjectileState
+	14, // 14: game.RoomSnapshot.mobs:type_name -> game.MobState
+	15, // 15: game.RoomSnapshot.meteors:type_name -> game.MeteorZone
+	3,  // 16: game.SpawnGem.position:type_name -> game.Vector3
+	20, // 17: game.MatchEnd.rankings:type_name -> game.RankEntry
+	16, // 18: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
+	7,  // 19: game.ServerMessage.enter:type_name -> game.PlayerEnter
+	8,  // 20: game.ServerMessage.leave:type_name -> game.PlayerLeave
+	9,  // 21: game.ServerMessage.correction:type_name -> game.PositionCorrection
+	17, // 22: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
+	18, // 23: game.ServerMessage.collect_gem:type_name -> game.CollectGem
+	19, // 24: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
+	21, // 25: game.ServerMessage.match_end:type_name -> game.MatchEnd
+	26, // [26:26] is the sub-list for method output_type
+	26, // [26:26] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_protocol_proto_init() }
@@ -1939,12 +2049,12 @@ func file_protocol_proto_init() {
 	if File_protocol_proto != nil {
 		return
 	}
-	file_protocol_proto_msgTypes[11].OneofWrappers = []any{
+	file_protocol_proto_msgTypes[12].OneofWrappers = []any{
 		(*ClientMessage_Input)(nil),
 		(*ClientMessage_Attack)(nil),
 		(*ClientMessage_SelectCard)(nil),
 	}
-	file_protocol_proto_msgTypes[21].OneofWrappers = []any{
+	file_protocol_proto_msgTypes[22].OneofWrappers = []any{
 		(*ServerMessage_Snapshot)(nil),
 		(*ServerMessage_Enter)(nil),
 		(*ServerMessage_Leave)(nil),
@@ -1960,7 +2070,7 @@ func file_protocol_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_proto_rawDesc), len(file_protocol_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   22,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

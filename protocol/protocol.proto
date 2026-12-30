@@ -20,6 +20,22 @@ message LoginRequest {
   string device_id = 1;
 }
 
+// [24단계 추가] 유저 경제·재화·트로피·커스터마이징(캐릭터/스킨) 프로필 동기화 데이터입니다.
+message UserProfile {
+  // 기본 재화입니다. (기본값 0)
+  int64 coins = 1;
+  // 프리미엄 재화입니다. (기본값 0)
+  int64 gems = 2;
+  // 트로피 점수입니다. (기본값 0)
+  int64 trophies = 3;
+  // 해금된 캐릭터 및 스킨 ID 목록입니다. (초기 기본값: ["char_default", "skin_default"])
+  repeated string unlocked_items = 4;
+  // 현재 장착 중인 캐릭터 ID입니다. (기본값: "char_default")
+  string equipped_character = 5;
+  // 현재 장착 중인 스킨 ID입니다. (기본값: "skin_default")
+  string equipped_skin = 6;
+}
+
 // [로그인 응답] 서버 -> 유니티: "결과는 이렇습니다"
 message LoginResponse {
   // 로그인 성공 여부입니다. true면 성공, false면 실패입니다.
@@ -30,6 +46,8 @@ message LoginResponse {
   string message = 3;
   // 서버가 발급하는 입장 팔찌(세션 토큰)입니다. 웹소켓 접속 때 제출해야 합니다.
   string session_token = 4;
+  // [24단계 추가] 로그인 시 서버 PostgreSQL 에서 동기화되는 유저 경제·장착 프로필입니다.
+  UserProfile profile = 5;
 }
 
 // [3D 좌표] X, Y, Z 위치 값을 하나로 묶은 보조 양식입니다. (탑다운 게임에서는 주로 X, Z 평면을 씁니다)
