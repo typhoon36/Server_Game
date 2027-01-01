@@ -18,6 +18,8 @@ option csharp_namespace = "GameProtocol";
 message LoginRequest {
   // 기기마다 다른 고유 번호입니다.
   string device_id = 1;
+  // [27단계 추가] 클라이언트가 설정한 표시용 닉네임입니다. (선택, 비어 있으면 기존 DB 값 유지)
+  string nickname = 2;
 }
 
 // [24단계 추가] 유저 경제·재화·트로피·커스터마이징(캐릭터/스킨) 프로필 동기화 데이터입니다.
@@ -313,6 +315,62 @@ message MatchRewardResult {
   UserProfile profile = 5;
   // 이미 정산된 중복 요청으로 차단되었는지 여부입니다.
   bool already_settled = 6;
+}
+
+// [27단계 추가] 로비 프로필 팝업 - 최근 경기 기록 한 줄입니다.
+message MatchHistoryEntry {
+  // 매치 고유 ID입니다.
+  string match_id = 1;
+  // 최종 순위입니다. (1 = 우승)
+  int32 rank = 2;
+  // 해당 경기 킬 수입니다.
+  int32 kills = 3;
+  // 해당 경기 생존 시간(초)입니다.
+  float survive_seconds = 4;
+  // 획득 코인입니다.
+  int64 coins_delta = 5;
+  // 실제 반영된 트로피 증감량입니다.
+  int64 trophies_delta = 6;
+  // 정산 완료 시각(Unix 초)입니다.
+  int64 settled_at_unix = 7;
+}
+
+// [27단계 추가] 로비 리더보드 TOP 10 한 줄입니다.
+message LeaderboardEntry {
+  // 리더보드 순위입니다. (1부터 시작)
+  int32 rank = 1;
+  // 플레이어 고유 번호입니다.
+  int64 player_id = 2;
+  // 표시용 닉네임입니다. (비어 있으면 서버가 "STAR #<id>" 폴백을 채웁니다)
+  string nickname = 3;
+  // 보유 트로피 점수입니다.
+  int64 trophies = 4;
+  // 장착 중인 캐릭터 ID입니다.
+  string equipped_character = 5;
+}
+
+// [27단계 추가] 로비 전적 및 리더보드 조회 요청입니다. (POST /lobby/profile, Authorization: Bearer <token>)
+message GetLobbyProfileReq {
+  // 조회할 최근 경기 수입니다. (0이면 기본 10, 최대 20)
+  int32 history_limit = 1;
+  // 조회할 리더보드 인원 수입니다. (0이면 기본 10, 최대 50)
+  int32 leaderboard_limit = 2;
+}
+
+// [27단계 추가] 로비 전적 및 리더보드 조회 응답입니다.
+message GetLobbyProfileRes {
+  // 조회 성공 여부입니다.
+  bool success = 1;
+  // 결과 안내 문구입니다.
+  string message = 2;
+  // DB 에 저장된 최신 유저 경제·장착 프로필입니다.
+  UserProfile profile = 3;
+  // 최신순 최근 경기 기록 목록입니다. (기본 최대 10경기)
+  repeated MatchHistoryEntry recent_matches = 4;
+  // 트로피 기준 리더보드 상위 목록입니다. (기본 TOP 10)
+  repeated LeaderboardEntry leaderboard = 5;
+  // 내 전체 트로피 순위입니다. (1부터 시작, 미산정 시 0)
+  int32 my_global_rank = 6;
 }
 
 // [서버 패킷 포장지] 서버 -> 유니티로 가는 모든 패킷은 이 포장지에 담깁니다.

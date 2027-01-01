@@ -29,7 +29,9 @@ const (
 type LoginRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 기기마다 다른 고유 번호입니다.
-	DeviceId      string `protobuf:"bytes,1,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	DeviceId string `protobuf:"bytes,1,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	// [27단계 추가] 클라이언트가 설정한 표시용 닉네임입니다. (선택, 비어 있으면 기존 DB 값 유지)
+	Nickname      string `protobuf:"bytes,2,opt,name=nickname,proto3" json:"nickname,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -67,6 +69,13 @@ func (*LoginRequest) Descriptor() ([]byte, []int) {
 func (x *LoginRequest) GetDeviceId() string {
 	if x != nil {
 		return x.DeviceId
+	}
+	return ""
+}
+
+func (x *LoginRequest) GetNickname() string {
+	if x != nil {
+		return x.Nickname
 	}
 	return ""
 }
@@ -1758,6 +1767,334 @@ func (x *MatchRewardResult) GetAlreadySettled() bool {
 	return false
 }
 
+// [27단계 추가] 로비 프로필 팝업 - 최근 경기 기록 한 줄입니다.
+type MatchHistoryEntry struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 매치 고유 ID입니다.
+	MatchId string `protobuf:"bytes,1,opt,name=match_id,json=matchId,proto3" json:"match_id,omitempty"`
+	// 최종 순위입니다. (1 = 우승)
+	Rank int32 `protobuf:"varint,2,opt,name=rank,proto3" json:"rank,omitempty"`
+	// 해당 경기 킬 수입니다.
+	Kills int32 `protobuf:"varint,3,opt,name=kills,proto3" json:"kills,omitempty"`
+	// 해당 경기 생존 시간(초)입니다.
+	SurviveSeconds float32 `protobuf:"fixed32,4,opt,name=survive_seconds,json=surviveSeconds,proto3" json:"survive_seconds,omitempty"`
+	// 획득 코인입니다.
+	CoinsDelta int64 `protobuf:"varint,5,opt,name=coins_delta,json=coinsDelta,proto3" json:"coins_delta,omitempty"`
+	// 실제 반영된 트로피 증감량입니다.
+	TrophiesDelta int64 `protobuf:"varint,6,opt,name=trophies_delta,json=trophiesDelta,proto3" json:"trophies_delta,omitempty"`
+	// 정산 완료 시각(Unix 초)입니다.
+	SettledAtUnix int64 `protobuf:"varint,7,opt,name=settled_at_unix,json=settledAtUnix,proto3" json:"settled_at_unix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MatchHistoryEntry) Reset() {
+	*x = MatchHistoryEntry{}
+	mi := &file_protocol_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MatchHistoryEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MatchHistoryEntry) ProtoMessage() {}
+
+func (x *MatchHistoryEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MatchHistoryEntry.ProtoReflect.Descriptor instead.
+func (*MatchHistoryEntry) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *MatchHistoryEntry) GetMatchId() string {
+	if x != nil {
+		return x.MatchId
+	}
+	return ""
+}
+
+func (x *MatchHistoryEntry) GetRank() int32 {
+	if x != nil {
+		return x.Rank
+	}
+	return 0
+}
+
+func (x *MatchHistoryEntry) GetKills() int32 {
+	if x != nil {
+		return x.Kills
+	}
+	return 0
+}
+
+func (x *MatchHistoryEntry) GetSurviveSeconds() float32 {
+	if x != nil {
+		return x.SurviveSeconds
+	}
+	return 0
+}
+
+func (x *MatchHistoryEntry) GetCoinsDelta() int64 {
+	if x != nil {
+		return x.CoinsDelta
+	}
+	return 0
+}
+
+func (x *MatchHistoryEntry) GetTrophiesDelta() int64 {
+	if x != nil {
+		return x.TrophiesDelta
+	}
+	return 0
+}
+
+func (x *MatchHistoryEntry) GetSettledAtUnix() int64 {
+	if x != nil {
+		return x.SettledAtUnix
+	}
+	return 0
+}
+
+// [27단계 추가] 로비 리더보드 TOP 10 한 줄입니다.
+type LeaderboardEntry struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 리더보드 순위입니다. (1부터 시작)
+	Rank int32 `protobuf:"varint,1,opt,name=rank,proto3" json:"rank,omitempty"`
+	// 플레이어 고유 번호입니다.
+	PlayerId int64 `protobuf:"varint,2,opt,name=player_id,json=playerId,proto3" json:"player_id,omitempty"`
+	// 표시용 닉네임입니다. (비어 있으면 서버가 "STAR #<id>" 폴백을 채웁니다)
+	Nickname string `protobuf:"bytes,3,opt,name=nickname,proto3" json:"nickname,omitempty"`
+	// 보유 트로피 점수입니다.
+	Trophies int64 `protobuf:"varint,4,opt,name=trophies,proto3" json:"trophies,omitempty"`
+	// 장착 중인 캐릭터 ID입니다.
+	EquippedCharacter string `protobuf:"bytes,5,opt,name=equipped_character,json=equippedCharacter,proto3" json:"equipped_character,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *LeaderboardEntry) Reset() {
+	*x = LeaderboardEntry{}
+	mi := &file_protocol_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LeaderboardEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LeaderboardEntry) ProtoMessage() {}
+
+func (x *LeaderboardEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LeaderboardEntry.ProtoReflect.Descriptor instead.
+func (*LeaderboardEntry) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *LeaderboardEntry) GetRank() int32 {
+	if x != nil {
+		return x.Rank
+	}
+	return 0
+}
+
+func (x *LeaderboardEntry) GetPlayerId() int64 {
+	if x != nil {
+		return x.PlayerId
+	}
+	return 0
+}
+
+func (x *LeaderboardEntry) GetNickname() string {
+	if x != nil {
+		return x.Nickname
+	}
+	return ""
+}
+
+func (x *LeaderboardEntry) GetTrophies() int64 {
+	if x != nil {
+		return x.Trophies
+	}
+	return 0
+}
+
+func (x *LeaderboardEntry) GetEquippedCharacter() string {
+	if x != nil {
+		return x.EquippedCharacter
+	}
+	return ""
+}
+
+// [27단계 추가] 로비 전적 및 리더보드 조회 요청입니다. (POST /lobby/profile, Authorization: Bearer <token>)
+type GetLobbyProfileReq struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 조회할 최근 경기 수입니다. (0이면 기본 10, 최대 20)
+	HistoryLimit int32 `protobuf:"varint,1,opt,name=history_limit,json=historyLimit,proto3" json:"history_limit,omitempty"`
+	// 조회할 리더보드 인원 수입니다. (0이면 기본 10, 최대 50)
+	LeaderboardLimit int32 `protobuf:"varint,2,opt,name=leaderboard_limit,json=leaderboardLimit,proto3" json:"leaderboard_limit,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *GetLobbyProfileReq) Reset() {
+	*x = GetLobbyProfileReq{}
+	mi := &file_protocol_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLobbyProfileReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLobbyProfileReq) ProtoMessage() {}
+
+func (x *GetLobbyProfileReq) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLobbyProfileReq.ProtoReflect.Descriptor instead.
+func (*GetLobbyProfileReq) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *GetLobbyProfileReq) GetHistoryLimit() int32 {
+	if x != nil {
+		return x.HistoryLimit
+	}
+	return 0
+}
+
+func (x *GetLobbyProfileReq) GetLeaderboardLimit() int32 {
+	if x != nil {
+		return x.LeaderboardLimit
+	}
+	return 0
+}
+
+// [27단계 추가] 로비 전적 및 리더보드 조회 응답입니다.
+type GetLobbyProfileRes struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 조회 성공 여부입니다.
+	Success bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	// 결과 안내 문구입니다.
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// DB 에 저장된 최신 유저 경제·장착 프로필입니다.
+	Profile *UserProfile `protobuf:"bytes,3,opt,name=profile,proto3" json:"profile,omitempty"`
+	// 최신순 최근 경기 기록 목록입니다. (기본 최대 10경기)
+	RecentMatches []*MatchHistoryEntry `protobuf:"bytes,4,rep,name=recent_matches,json=recentMatches,proto3" json:"recent_matches,omitempty"`
+	// 트로피 기준 리더보드 상위 목록입니다. (기본 TOP 10)
+	Leaderboard []*LeaderboardEntry `protobuf:"bytes,5,rep,name=leaderboard,proto3" json:"leaderboard,omitempty"`
+	// 내 전체 트로피 순위입니다. (1부터 시작, 미산정 시 0)
+	MyGlobalRank  int32 `protobuf:"varint,6,opt,name=my_global_rank,json=myGlobalRank,proto3" json:"my_global_rank,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetLobbyProfileRes) Reset() {
+	*x = GetLobbyProfileRes{}
+	mi := &file_protocol_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLobbyProfileRes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLobbyProfileRes) ProtoMessage() {}
+
+func (x *GetLobbyProfileRes) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLobbyProfileRes.ProtoReflect.Descriptor instead.
+func (*GetLobbyProfileRes) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *GetLobbyProfileRes) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *GetLobbyProfileRes) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *GetLobbyProfileRes) GetProfile() *UserProfile {
+	if x != nil {
+		return x.Profile
+	}
+	return nil
+}
+
+func (x *GetLobbyProfileRes) GetRecentMatches() []*MatchHistoryEntry {
+	if x != nil {
+		return x.RecentMatches
+	}
+	return nil
+}
+
+func (x *GetLobbyProfileRes) GetLeaderboard() []*LeaderboardEntry {
+	if x != nil {
+		return x.Leaderboard
+	}
+	return nil
+}
+
+func (x *GetLobbyProfileRes) GetMyGlobalRank() int32 {
+	if x != nil {
+		return x.MyGlobalRank
+	}
+	return 0
+}
+
 // [서버 패킷 포장지] 서버 -> 유니티로 가는 모든 패킷은 이 포장지에 담깁니다.
 // oneof = "아래 중 딱 하나만 들어 있다"는 뜻입니다. 유니티는 무엇이 들어 있는지 보고 처리합니다.
 type ServerMessage struct {
@@ -1780,7 +2117,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_protocol_proto_msgTypes[23]
+	mi := &file_protocol_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1792,7 +2129,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[23]
+	mi := &file_protocol_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1805,7 +2142,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{23}
+	return file_protocol_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ServerMessage) GetPayload() isServerMessage_Payload {
@@ -1968,9 +2305,10 @@ var File_protocol_proto protoreflect.FileDescriptor
 
 const file_protocol_proto_rawDesc = "" +
 	"\n" +
-	"\x0eprotocol.proto\x12\x04game\"+\n" +
+	"\x0eprotocol.proto\x12\x04game\"G\n" +
 	"\fLoginRequest\x12\x1b\n" +
-	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\"\xce\x01\n" +
+	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x1a\n" +
+	"\bnickname\x18\x02 \x01(\tR\bnickname\"\xce\x01\n" +
 	"\vUserProfile\x12\x14\n" +
 	"\x05coins\x18\x01 \x01(\x03R\x05coins\x12\x12\n" +
 	"\x04gems\x18\x02 \x01(\x03R\x04gems\x12\x1a\n" +
@@ -2104,7 +2442,32 @@ const file_protocol_proto_rawDesc = "" +
 	"coinsDelta\x12%\n" +
 	"\x0etrophies_delta\x18\x04 \x01(\x03R\rtrophiesDelta\x12+\n" +
 	"\aprofile\x18\x05 \x01(\v2\x11.game.UserProfileR\aprofile\x12'\n" +
-	"\x0falready_settled\x18\x06 \x01(\bR\x0ealreadySettled\"\xf1\x03\n" +
+	"\x0falready_settled\x18\x06 \x01(\bR\x0ealreadySettled\"\xf1\x01\n" +
+	"\x11MatchHistoryEntry\x12\x19\n" +
+	"\bmatch_id\x18\x01 \x01(\tR\amatchId\x12\x12\n" +
+	"\x04rank\x18\x02 \x01(\x05R\x04rank\x12\x14\n" +
+	"\x05kills\x18\x03 \x01(\x05R\x05kills\x12'\n" +
+	"\x0fsurvive_seconds\x18\x04 \x01(\x02R\x0esurviveSeconds\x12\x1f\n" +
+	"\vcoins_delta\x18\x05 \x01(\x03R\n" +
+	"coinsDelta\x12%\n" +
+	"\x0etrophies_delta\x18\x06 \x01(\x03R\rtrophiesDelta\x12&\n" +
+	"\x0fsettled_at_unix\x18\a \x01(\x03R\rsettledAtUnix\"\xaa\x01\n" +
+	"\x10LeaderboardEntry\x12\x12\n" +
+	"\x04rank\x18\x01 \x01(\x05R\x04rank\x12\x1b\n" +
+	"\tplayer_id\x18\x02 \x01(\x03R\bplayerId\x12\x1a\n" +
+	"\bnickname\x18\x03 \x01(\tR\bnickname\x12\x1a\n" +
+	"\btrophies\x18\x04 \x01(\x03R\btrophies\x12-\n" +
+	"\x12equipped_character\x18\x05 \x01(\tR\x11equippedCharacter\"f\n" +
+	"\x12GetLobbyProfileReq\x12#\n" +
+	"\rhistory_limit\x18\x01 \x01(\x05R\fhistoryLimit\x12+\n" +
+	"\x11leaderboard_limit\x18\x02 \x01(\x05R\x10leaderboardLimit\"\x95\x02\n" +
+	"\x12GetLobbyProfileRes\x12\x18\n" +
+	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12+\n" +
+	"\aprofile\x18\x03 \x01(\v2\x11.game.UserProfileR\aprofile\x12>\n" +
+	"\x0erecent_matches\x18\x04 \x03(\v2\x17.game.MatchHistoryEntryR\rrecentMatches\x128\n" +
+	"\vleaderboard\x18\x05 \x03(\v2\x16.game.LeaderboardEntryR\vleaderboard\x12$\n" +
+	"\x0emy_global_rank\x18\x06 \x01(\x05R\fmyGlobalRank\"\xf1\x03\n" +
 	"\rServerMessage\x120\n" +
 	"\bsnapshot\x18\x01 \x01(\v2\x12.game.RoomSnapshotH\x00R\bsnapshot\x12)\n" +
 	"\x05enter\x18\x02 \x01(\v2\x11.game.PlayerEnterH\x00R\x05enter\x12)\n" +
@@ -2132,7 +2495,7 @@ func file_protocol_proto_rawDescGZIP() []byte {
 	return file_protocol_proto_rawDescData
 }
 
-var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_protocol_proto_goTypes = []any{
 	(*LoginRequest)(nil),       // 0: game.LoginRequest
 	(*UserProfile)(nil),        // 1: game.UserProfile
@@ -2157,7 +2520,11 @@ var file_protocol_proto_goTypes = []any{
 	(*RankEntry)(nil),          // 20: game.RankEntry
 	(*MatchEnd)(nil),           // 21: game.MatchEnd
 	(*MatchRewardResult)(nil),  // 22: game.MatchRewardResult
-	(*ServerMessage)(nil),      // 23: game.ServerMessage
+	(*MatchHistoryEntry)(nil),  // 23: game.MatchHistoryEntry
+	(*LeaderboardEntry)(nil),   // 24: game.LeaderboardEntry
+	(*GetLobbyProfileReq)(nil), // 25: game.GetLobbyProfileReq
+	(*GetLobbyProfileRes)(nil), // 26: game.GetLobbyProfileRes
+	(*ServerMessage)(nil),      // 27: game.ServerMessage
 }
 var file_protocol_proto_depIdxs = []int32{
 	1,  // 0: game.LoginResponse.profile:type_name -> game.UserProfile
@@ -2179,20 +2546,23 @@ var file_protocol_proto_depIdxs = []int32{
 	3,  // 16: game.SpawnGem.position:type_name -> game.Vector3
 	20, // 17: game.MatchEnd.rankings:type_name -> game.RankEntry
 	1,  // 18: game.MatchRewardResult.profile:type_name -> game.UserProfile
-	16, // 19: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
-	7,  // 20: game.ServerMessage.enter:type_name -> game.PlayerEnter
-	8,  // 21: game.ServerMessage.leave:type_name -> game.PlayerLeave
-	9,  // 22: game.ServerMessage.correction:type_name -> game.PositionCorrection
-	17, // 23: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
-	18, // 24: game.ServerMessage.collect_gem:type_name -> game.CollectGem
-	19, // 25: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
-	21, // 26: game.ServerMessage.match_end:type_name -> game.MatchEnd
-	22, // 27: game.ServerMessage.match_reward:type_name -> game.MatchRewardResult
-	28, // [28:28] is the sub-list for method output_type
-	28, // [28:28] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	1,  // 19: game.GetLobbyProfileRes.profile:type_name -> game.UserProfile
+	23, // 20: game.GetLobbyProfileRes.recent_matches:type_name -> game.MatchHistoryEntry
+	24, // 21: game.GetLobbyProfileRes.leaderboard:type_name -> game.LeaderboardEntry
+	16, // 22: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
+	7,  // 23: game.ServerMessage.enter:type_name -> game.PlayerEnter
+	8,  // 24: game.ServerMessage.leave:type_name -> game.PlayerLeave
+	9,  // 25: game.ServerMessage.correction:type_name -> game.PositionCorrection
+	17, // 26: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
+	18, // 27: game.ServerMessage.collect_gem:type_name -> game.CollectGem
+	19, // 28: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
+	21, // 29: game.ServerMessage.match_end:type_name -> game.MatchEnd
+	22, // 30: game.ServerMessage.match_reward:type_name -> game.MatchRewardResult
+	31, // [31:31] is the sub-list for method output_type
+	31, // [31:31] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_protocol_proto_init() }
@@ -2205,7 +2575,7 @@ func file_protocol_proto_init() {
 		(*ClientMessage_Attack)(nil),
 		(*ClientMessage_SelectCard)(nil),
 	}
-	file_protocol_proto_msgTypes[23].OneofWrappers = []any{
+	file_protocol_proto_msgTypes[27].OneofWrappers = []any{
 		(*ServerMessage_Snapshot)(nil),
 		(*ServerMessage_Enter)(nil),
 		(*ServerMessage_Leave)(nil),
@@ -2222,7 +2592,7 @@ func file_protocol_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_proto_rawDesc), len(file_protocol_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
