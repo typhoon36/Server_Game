@@ -373,6 +373,24 @@ message GetLobbyProfileRes {
   int32 my_global_rank = 6;
 }
 
+// [28단계 추가] 캐릭터 및 스킨 장착 변경 요청입니다. (POST /lobby/equip, Authorization: Bearer <token>)
+message EquipItemReq {
+  // 장착할 캐릭터 ID입니다. (비어 있으면 현재 장착 캐릭터 유지)
+  string character_id = 1;
+  // 장착할 스킨 ID입니다. (비어 있으면 현재 장착 스킨 유지)
+  string skin_id = 2;
+}
+
+// [28단계 추가] 캐릭터 및 스킨 장착 변경 응답입니다.
+message EquipItemRes {
+  // 장착 변경 성공 여부입니다. (미해금 아이템 또는 화이트리스트 위반 시 false)
+  bool success = 1;
+  // 결과 안내 또는 거부 사유 문구입니다.
+  string message = 2;
+  // DB 에 확정 저장된 최신 유저 프로필입니다.
+  UserProfile profile = 3;
+}
+
 // [서버 패킷 포장지] 서버 -> 유니티로 가는 모든 패킷은 이 포장지에 담깁니다.
 // oneof = "아래 중 딱 하나만 들어 있다"는 뜻입니다. 유니티는 무엇이 들어 있는지 보고 처리합니다.
 message ServerMessage {

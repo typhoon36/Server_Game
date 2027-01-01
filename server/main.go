@@ -42,13 +42,34 @@ const (
 	sendQueueSize     = 64               // 접속자 한 명당 보낼 패킷을 쌓아 두는 대기열 크기입니다.
 )
 
-// [24단계] 유저 경제·커스터마이징 기본값 상수입니다.
+// [24·28단계] 유저 경제·커스터마이징 기본값 상수 및 서버 권위 화이트리스트입니다.
 const (
-	defaultCharacterID  = "char_default"                    // 신규/기존 유저에게 기본 지급되는 캐릭터 ID입니다.
-	defaultSkinID       = "skin_default"                    // 신규/기존 유저에게 기본 지급되는 스킨 ID입니다.
-	defaultUnlockedJSON = `["char_default","skin_default"]` // 초기 해금 아이템 JSONB 기본값입니다.
-	maxNicknameLength   = 32                                // [27단계] 표시용 닉네임 최대 글자(룬) 수입니다.
+	defaultCharacterID  = "char_default"                                                    // 기본 장착 캐릭터 ID입니다. (스타 바바리안)
+	starterCharacterID2 = "char_knight"                                                     // [28단계] 기본 무료 해금 2번째 캐릭터 ID입니다. (뱅가드 나이트)
+	defaultSkinID       = "skin_default"                                                    // 기본 장착 스킨 ID입니다. (오리지널)
+	starterSkinID2      = "skin_cyber_cyan"                                                 // [28단계] 기본 무료 해금 2번째 스킨 ID입니다. (사이버 시안)
+	defaultUnlockedJSON = `["char_default","char_knight","skin_default","skin_cyber_cyan"]` // 초기 해금 아이템 JSONB 기본값입니다.
+	maxNicknameLength   = 32                                                                // [27단계] 표시용 닉네임 최대 글자(룬) 수입니다.
 )
+
+// [28단계] 서버 권위 유효 캐릭터 ID 화이트리스트입니다. (Unity HeroCustomizationCatalog 와 100% 일치)
+var validCharacterIDs = map[string]struct{}{
+	"char_default":      {}, // 스타 바바리안 (기본 해금)
+	"char_knight":       {}, // 뱅가드 나이트 (기본 해금)
+	"char_mage":         {}, // 아스트랄 메이지 (29단계 상점 해금)
+	"char_ranger":       {}, // 노바 레인저 (29단계 상점 해금)
+	"char_rogue":        {}, // 쉐도우 로그 (29단계 상점 해금)
+	"char_rogue_hooded": {}, // 팬텀 후드 (29단계 상점 해금)
+}
+
+// [28단계] 서버 권위 유효 스킨 ID 화이트리스트입니다. (Unity HeroCustomizationCatalog 와 100% 일치)
+var validSkinIDs = map[string]struct{}{
+	"skin_default":      {}, // 오리지널 (기본 해금)
+	"skin_cyber_cyan":   {}, // 사이버 시안 (기본 해금)
+	"skin_solar_gold":   {}, // 솔라 골드 (29단계 상점 해금)
+	"skin_crimson_nova": {}, // 크림슨 노바 (29단계 상점 해금)
+	"skin_void_violet":  {}, // 보이드 바이올렛 (29단계 상점 해금)
+}
 
 // [27단계] 로비 전적 및 Redis ZSET 트로피 리더보드 설정 상수입니다.
 const (
@@ -626,10 +647,157 @@ func normalizeUnlockedItems(items []string) []string {
 	for _, item := range items {
 		addIfValid(item)
 	}
-	// 기본 캐릭터와 기본 스킨은 어떤 경우에도 보유 목록에 존재하도록 보장합니다.
+	// 기본 무료 지급 캐릭터(2종)와 스킨(2종)은 어떤 경우에도 보유 목록에 존재하도록 보장합니다.
 	addIfValid(defaultCharacterID)
+	addIfValid(starterCharacterID2)
 	addIfValid(defaultSkinID)
+	addIfValid(starterSkinID2)
 	return out
+}
+
+// [28단계] 유효한 캐릭터 ID 인지 서버 화이트리스트로 확인합니다.
+func isValidCharacterID(id string) bool {
+	_, ok := validCharacterIDs[id]
+	return ok
+}
+
+// [28단계] 유효한 스킨 ID 인지 서버 화이트리스트로 확인합니다.
+func isValidSkinID(id string) bool {
+	_, ok := validSkinIDs[id]
+	return ok
+}
+
+// [28단계] 보유 목록(unlocked)에 특정 아이템 ID 가 포함되어 있는지 확인합니다.
+func hasUnlockedItem(unlocked []string, itemID string) bool {
+	for _, u := range unlocked {
+		if u == itemID {
+			return true
+		}
+	}
+	return false
+}
+
+// [28단계] 장착 변경 요청을 순수 로직으로 검증하고 최종 적용할 (characterID, skinID) 를 결정합니다.
+// 비어 있는 필드는 현재 장착 값을 유지합니다. 화이트리스트 위반 또는 미해금 아이템이면 사유 문구와 함께 오류를 반환합니다.
+func validateEquipRequest(current *PlayerProfile, rawCharID, rawSkinID string) (nextChar string, nextSkin string, rejectMsg string) {
+	if current == nil {
+		return "", "", "프로필 정보를 찾을 수 없습니다"
+	}
+	nextChar = current.EquippedCharacter
+	if nextChar == "" {
+		nextChar = defaultCharacterID
+	}
+	nextSkin = current.EquippedSkin
+	if nextSkin == "" {
+		nextSkin = defaultSkinID
+	}
+
+	reqChar := strings.TrimSpace(rawCharID)
+	reqSkin := strings.TrimSpace(rawSkinID)
+	if reqChar == "" && reqSkin == "" {
+		return "", "", "변경할 캐릭터 또는 스킨 ID 를 지정해 주세요"
+	}
+
+	if reqChar != "" {
+		if !isValidCharacterID(reqChar) {
+			return "", "", "존재하지 않는 캐릭터입니다"
+		}
+		if !hasUnlockedItem(current.UnlockedItems, reqChar) {
+			return "", "", "아직 해금되지 않은 캐릭터입니다. 상점에서 먼저 해금해 주세요"
+		}
+		nextChar = reqChar
+	}
+
+	if reqSkin != "" {
+		if !isValidSkinID(reqSkin) {
+			return "", "", "존재하지 않는 스킨입니다"
+		}
+		if !hasUnlockedItem(current.UnlockedItems, reqSkin) {
+			return "", "", "아직 해금되지 않은 스킨입니다. 상점에서 먼저 해금해 주세요"
+		}
+		nextSkin = reqSkin
+	}
+
+	return nextChar, nextSkin, ""
+}
+
+// [28단계] PostgreSQL 트랜잭션(FOR UPDATE)으로 보유 여부를 검증한 뒤 장착 캐릭터·스킨을 원자적으로 갱신합니다.
+func equipPlayerItem(ctx context.Context, database *sql.DB, playerID int64, rawCharID, rawSkinID string) (profile *PlayerProfile, rejectMsg string, err error) {
+	if database == nil || playerID <= 0 {
+		return nil, "", errors.New("유효하지 않은 장착 요청입니다")
+	}
+
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() {
+		if tx != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	current := &PlayerProfile{}
+	var unlockedRaw []byte
+	err = tx.QueryRowContext(ctx,
+		`SELECT id, nickname, coins, gems, trophies, unlocked_items, equipped_character, equipped_skin
+		 FROM players WHERE id = $1 FOR UPDATE`,
+		playerID,
+	).Scan(
+		&current.ID,
+		&current.Nickname,
+		&current.Coins,
+		&current.Gems,
+		&current.Trophies,
+		&unlockedRaw,
+		&current.EquippedCharacter,
+		&current.EquippedSkin,
+	)
+	if err != nil {
+		return nil, "", err
+	}
+	current.UnlockedItems = parseUnlockedItems(unlockedRaw)
+	normalizePlayerProfile(current)
+
+	nextChar, nextSkin, reject := validateEquipRequest(current, rawCharID, rawSkinID)
+	if reject != "" {
+		_ = tx.Rollback()
+		tx = nil
+		return current, reject, nil
+	}
+
+	updated := &PlayerProfile{}
+	var updatedUnlockedRaw []byte
+	err = tx.QueryRowContext(ctx,
+		`UPDATE players
+		 SET equipped_character = $2,
+		     equipped_skin = $3
+		 WHERE id = $1
+		 RETURNING id, nickname, coins, gems, trophies, unlocked_items, equipped_character, equipped_skin`,
+		playerID, nextChar, nextSkin,
+	).Scan(
+		&updated.ID,
+		&updated.Nickname,
+		&updated.Coins,
+		&updated.Gems,
+		&updated.Trophies,
+		&updatedUnlockedRaw,
+		&updated.EquippedCharacter,
+		&updated.EquippedSkin,
+	)
+	if err != nil {
+		return nil, "", err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, "", err
+	}
+	tx = nil
+
+	updated.UnlockedItems = parseUnlockedItems(updatedUnlockedRaw)
+	normalizePlayerProfile(updated)
+	// Redis 트로피 리더보드 점수도 함께 최신화해 둡니다. (리더보드 조회 시 최신 equipped_character 는 DB 에서 함께 읽어 옵니다)
+	syncPlayerLeaderboardScore(ctx, updated.ID, updated.Trophies)
+	return updated, "", nil
 }
 
 // DB 에서 읽은 프로필의 음수/빈 문자열/기본 아이템 누락을 안전하게 보정합니다.
@@ -3611,6 +3779,77 @@ func lobbyProfileHandler(w http.ResponseWriter, r *http.Request) {
 	w.Write(out)
 }
 
+// [28단계] 캐릭터 및 스킨 장착 변경(HTTP POST + Protobuf, Bearer 인증) 핸들러입니다.
+func lobbyEquipHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST 방식만 사용할 수 있습니다", http.StatusMethodNotAllowed)
+		return
+	}
+	ip := getClientIP(r)
+	if !lobbyLimiter.Allow(ip) {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "요청이 너무 많습니다. 잠시 후 다시 시도하세요", http.StatusTooManyRequests)
+		return
+	}
+	token := extractToken(r)
+	if token == "" {
+		http.Error(w, "세션 토큰이 필요합니다", http.StatusUnauthorized)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), dbTimeout)
+	defer cancel()
+
+	playerID, valid, err := validateToken(ctx, token)
+	if err != nil {
+		log.Println("[Redis] 장착 변경 토큰 조회 실패:", err)
+		http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable)
+		return
+	}
+	if !valid {
+		http.Error(w, "유효하지 않거나 만료된 세션 토큰입니다", http.StatusUnauthorized)
+		return
+	}
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+	if err != nil {
+		http.Error(w, "요청을 읽을 수 없습니다", http.StatusBadRequest)
+		return
+	}
+	req := &EquipItemReq{}
+	if err := proto.Unmarshal(body, req); err != nil {
+		http.Error(w, "패킷 형식이 올바르지 않습니다", http.StatusBadRequest)
+		return
+	}
+
+	profile, rejectMsg, dbErr := equipPlayerItem(ctx, db, playerID, req.GetCharacterId(), req.GetSkinId())
+	if dbErr != nil {
+		log.Printf("[DB] 장착 변경 실패(player=%d): %v", playerID, dbErr)
+		http.Error(w, "장착 정보를 저장할 수 없습니다", http.StatusServiceUnavailable)
+		return
+	}
+
+	res := &EquipItemRes{
+		Success: rejectMsg == "",
+		Message: rejectMsg,
+		Profile: profile.toProto(),
+	}
+	if res.Success {
+		res.Message = "장착이 완료되었습니다"
+		log.Printf("[장착 변경] 플레이어=%d -> 캐릭터=%s, 스킨=%s", playerID, profile.EquippedCharacter, profile.EquippedSkin)
+	} else {
+		log.Printf("[장착 거절] 플레이어=%d 요청=(%s/%s) 사유=%s", playerID, req.GetCharacterId(), req.GetSkinId(), rejectMsg)
+	}
+
+	out, err := proto.Marshal(res)
+	if err != nil {
+		http.Error(w, "응답 생성 실패", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-protobuf")
+	w.Write(out)
+}
+
 // 이동 입력 패킷(PlayerInput) 하나를 검증하고 방에 전달하는 도우미 함수입니다. true 면 도배이므로 내보내야 합니다.
 func handleMoveInput(room *Room, client *Client, in *PlayerInput) bool {
 	if in == nil || in.GetSequenceId() == 0 { // 비어 있거나 번호가 0 이라면
@@ -3745,6 +3984,7 @@ func main() {
 	mux.HandleFunc("/", homeHandler)                      // 기본 주소입니다.
 	mux.HandleFunc("/login", loginHandler)                // 로그인 주소입니다.
 	mux.HandleFunc("/lobby/profile", lobbyProfileHandler) // [27단계] 로비 전적·리더보드 조회 주소입니다.
+	mux.HandleFunc("/lobby/equip", lobbyEquipHandler)     // [28단계] 로비 캐릭터·스킨 장착 변경 주소입니다.
 	mux.HandleFunc("/ws", wsHandler)                      // 실시간 주소입니다.
 
 	addr := getEnv("GAME_LISTEN_ADDR", defaultListenAddr) // 접속을 기다릴 주소를 정합니다.

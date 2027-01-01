@@ -7,17 +7,17 @@ import (
 )
 
 func TestParseUnlockedItems_DefaultsAndDeduplication(t *testing.T) {
-	// 1) 빈 값 / 손상된 JSONB 에서도 기본 캐릭터와 기본 스킨을 안전하게 복구해야 합니다.
+	// 1) 빈 값 / 손상된 JSONB 에서도 기본 지급 캐릭터(2종)와 스킨(2종)을 안전하게 복구해야 합니다.
 	for _, raw := range [][]byte{nil, []byte(""), []byte("[]"), []byte("not-json")} {
 		got := parseUnlockedItems(raw)
-		if len(got) != 2 || got[0] != defaultCharacterID || got[1] != defaultSkinID {
+		if len(got) != 4 || got[0] != defaultCharacterID || got[1] != starterCharacterID2 || got[2] != defaultSkinID || got[3] != starterSkinID2 {
 			t.Fatalf("expected default unlocked items for raw=%q, got=%v", string(raw), got)
 		}
 	}
 
 	// 2) 공백/중복 항목 제거 + 기존 보유 아이템 유지 + 기본 아이템 누락 보완 검증
 	got := parseUnlockedItems([]byte(`[" char_cyber ", "", "skin_neon", "char_cyber", "char_default"]`))
-	want := []string{"char_cyber", "skin_neon", defaultCharacterID, defaultSkinID}
+	want := []string{"char_cyber", "skin_neon", defaultCharacterID, starterCharacterID2, defaultSkinID, starterSkinID2}
 	if len(got) != len(want) {
 		t.Fatalf("unlocked length mismatch: got=%v, want=%v", got, want)
 	}
@@ -49,8 +49,8 @@ func TestNormalizePlayerProfile_BoundsAndDefaults(t *testing.T) {
 	if p.EquippedSkin != defaultSkinID {
 		t.Fatalf("expected default skin %q, got %q", defaultSkinID, p.EquippedSkin)
 	}
-	if len(p.UnlockedItems) != 3 {
-		t.Fatalf("expected 3 unlocked items (skin_gold + defaults), got %v", p.UnlockedItems)
+	if len(p.UnlockedItems) != 5 {
+		t.Fatalf("expected 5 unlocked items (skin_gold + 4 starters), got %v", p.UnlockedItems)
 	}
 }
 
