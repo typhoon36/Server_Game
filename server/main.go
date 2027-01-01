@@ -47,6 +47,22 @@ const (
 	defaultCharacterID  = "char_default"                    // 신규/기존 유저에게 기본 지급되는 캐릭터 ID입니다.
 	defaultSkinID       = "skin_default"                    // 신규/기존 유저에게 기본 지급되는 스킨 ID입니다.
 	defaultUnlockedJSON = `["char_default","skin_default"]` // 초기 해금 아이템 JSONB 기본값입니다.
+	maxNicknameLength   = 32                                // [27단계] 표시용 닉네임 최대 글자(룬) 수입니다.
+)
+
+// [27단계] 로비 전적 및 Redis ZSET 트로피 리더보드 설정 상수입니다.
+const (
+	defaultHistoryLimit     = 10
+	maxHistoryLimit         = 20
+	defaultLeaderboardLimit = 10
+	maxLeaderboardLimit     = 50
+	leaderboardSeedLimit    = 100
+	leaderboardZSetKey      = "leaderboard:trophies"
+	leaderboardSyncKey      = "leaderboard:trophies:synced"
+	leaderboardCacheTTL     = 5 * time.Minute
+
+	lobbyRatePerSec = 5.0  // 로비 프로필·리더보드 조회 초당 허용 횟수입니다.
+	lobbyBurst      = 12.0 // 순간 최대 허용 조회 횟수입니다.
 )
 
 // [25단계] 서버 권위 매치 보상(코인) 및 트로피 변동 상수입니다.
@@ -403,6 +419,9 @@ func (l *rateLimiter) janitor() {
 // 서버 전체에서 하나만 쓰는 로그인 횟수 제한기입니다.
 var loginLimiter = newRateLimiter(loginRatePerSec, loginBurst)
 
+// [27단계] 로비 프로필·전적·리더보드 조회 횟수 제한기입니다.
+var lobbyLimiter = newRateLimiter(lobbyRatePerSec, lobbyBurst)
+
 // ===================== 저장소(PostgreSQL, Redis) =====================
 
 // 서버 전체에서 공유하는 저장소 연결입니다. (서버 시작 때 initStorage 가 채웁니다)
@@ -498,6 +517,7 @@ func initStorage() {
 // [24단계] PostgreSQL players 테이블에서 읽어 오는 유저 경제·커스터마이징 프로필입니다.
 type PlayerProfile struct {
 	ID                int64
+	Nickname          string
 	Coins             int64
 	Gems              int64
 	Trophies          int64
@@ -529,6 +549,7 @@ func migratePlayersSchema(ctx context.Context, database *sql.DB) error {
 		`CREATE TABLE IF NOT EXISTS players (
 			id                 BIGSERIAL    PRIMARY KEY,
 			device_id          VARCHAR(128) NOT NULL UNIQUE,
+			nickname           VARCHAR(32)  NOT NULL DEFAULT '',
 			created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
 			last_login_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
 			coins              BIGINT       NOT NULL DEFAULT 0 CHECK (coins >= 0),
@@ -538,6 +559,7 @@ func migratePlayersSchema(ctx context.Context, database *sql.DB) error {
 			equipped_character VARCHAR(64)  NOT NULL DEFAULT '` + defaultCharacterID + `',
 			equipped_skin      VARCHAR(64)  NOT NULL DEFAULT '` + defaultSkinID + `'
 		)`,
+		`ALTER TABLE players ADD COLUMN IF NOT EXISTS nickname VARCHAR(32) NOT NULL DEFAULT ''`,
 		`ALTER TABLE players ADD COLUMN IF NOT EXISTS coins BIGINT NOT NULL DEFAULT 0 CHECK (coins >= 0)`,
 		`ALTER TABLE players ADD COLUMN IF NOT EXISTS gems BIGINT NOT NULL DEFAULT 0 CHECK (gems >= 0)`,
 		`ALTER TABLE players ADD COLUMN IF NOT EXISTS trophies BIGINT NOT NULL DEFAULT 0 CHECK (trophies >= 0)`,
@@ -560,6 +582,9 @@ func migratePlayersSchema(ctx context.Context, database *sql.DB) error {
 			settled_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			PRIMARY KEY (match_id, player_id)
 		)`,
+		// [27단계] 본인 최근 10경기 조회 및 트로피 리더보드 정렬 성능 최적화 인덱스입니다.
+		`CREATE INDEX IF NOT EXISTS idx_match_rewards_player_recent ON match_rewards (player_id, settled_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_players_trophies_desc ON players (trophies DESC, id ASC)`,
 	}
 	for _, stmt := range statements {
 		if _, err := database.ExecContext(ctx, stmt); err != nil {
@@ -632,18 +657,64 @@ func normalizePlayerProfile(p *PlayerProfile) {
 	}
 }
 
+// [27단계] 닉네임 앞뒤 공백·제어문자를 제거하고 UTF-8 글자(룬) 기준으로 최대 32자까지만 안전하게 잘라냅니다.
+func sanitizeNickname(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(trimmed))
+	count := 0
+	for _, r := range trimmed {
+		if r < 32 || r == 127 {
+			continue
+		}
+		if count >= maxNicknameLength {
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// [27단계] 닉네임이 비어 있는 기존 레코드를 위해 "STAR #<ID>" 폴백 표시 이름을 반환합니다.
+func displayNickname(playerID int64, raw string) string {
+	clean := sanitizeNickname(raw)
+	if clean != "" {
+		return clean
+	}
+	return "STAR #" + strconv.FormatInt(playerID, 10)
+}
+
+// [27단계] 요청 조회 개수를 [1, maxVal] 범위로 안전하게 보정합니다. (0 이하면 defaultVal 적용)
+func clampQueryLimit(requested int32, defaultVal, maxVal int) int {
+	if requested <= 0 {
+		return defaultVal
+	}
+	if int(requested) > maxVal {
+		return maxVal
+	}
+	return int(requested)
+}
+
 // 기기 ID 로 유저를 찾고, 없으면 새로 가입시켜서 플레이어 번호와 경제·장착 프로필을 돌려주는 함수입니다.
-func getOrCreatePlayer(ctx context.Context, deviceID string) (*PlayerProfile, error) {
+func getOrCreatePlayer(ctx context.Context, deviceID string, rawNickname string) (*PlayerProfile, error) {
 	profile := &PlayerProfile{}
+	cleanNick := sanitizeNickname(rawNickname)
 	var unlockedRaw []byte
-	// INSERT 를 시도하되, 이미 있으면 마지막 로그인 시각만 갱신하고 단일 쿼리로 전체 프로필을 돌려받습니다.
+	// INSERT 를 시도하되, 이미 있으면 마지막 로그인 시각(및 전달된 닉네임)을 갱신하고 단일 쿼리로 전체 프로필을 돌려받습니다.
 	err := db.QueryRowContext(ctx,
-		`INSERT INTO players (device_id) VALUES ($1)
-		 ON CONFLICT (device_id) DO UPDATE SET last_login_at = NOW()
-		 RETURNING id, coins, gems, trophies, unlocked_items, equipped_character, equipped_skin`,
-		deviceID, // $1 자리에 들어갈 값입니다. (SQL 주입 공격을 막기 위해 글자에 직접 붙이지 않습니다)
+		`INSERT INTO players (device_id, nickname) VALUES ($1, $2)
+		 ON CONFLICT (device_id) DO UPDATE
+		 SET last_login_at = NOW(),
+		     nickname = CASE WHEN $2 <> '' THEN $2 ELSE players.nickname END
+		 RETURNING id, nickname, coins, gems, trophies, unlocked_items, equipped_character, equipped_skin`,
+		deviceID, cleanNick, // SQL 주입 공격을 막기 위해 바인드 파라미터만 사용합니다.
 	).Scan(
 		&profile.ID,
+		&profile.Nickname,
 		&profile.Coins,
 		&profile.Gems,
 		&profile.Trophies,
@@ -656,6 +727,7 @@ func getOrCreatePlayer(ctx context.Context, deviceID string) (*PlayerProfile, er
 	}
 	profile.UnlockedItems = parseUnlockedItems(unlockedRaw)
 	normalizePlayerProfile(profile)
+	syncPlayerLeaderboardScore(ctx, profile.ID, profile.Trophies)
 	return profile, nil
 }
 
@@ -873,11 +945,12 @@ func loadPlayerProfileByID(ctx context.Context, database *sql.DB, playerID int64
 	profile := &PlayerProfile{}
 	var unlockedRaw []byte
 	err := database.QueryRowContext(ctx,
-		`SELECT id, coins, gems, trophies, unlocked_items, equipped_character, equipped_skin
+		`SELECT id, nickname, coins, gems, trophies, unlocked_items, equipped_character, equipped_skin
 		 FROM players WHERE id = $1`,
 		playerID,
 	).Scan(
 		&profile.ID,
+		&profile.Nickname,
 		&profile.Coins,
 		&profile.Gems,
 		&profile.Trophies,
@@ -891,6 +964,300 @@ func loadPlayerProfileByID(ctx context.Context, database *sql.DB, playerID int64
 	profile.UnlockedItems = parseUnlockedItems(unlockedRaw)
 	normalizePlayerProfile(profile)
 	return profile, nil
+}
+
+// [27단계] PostgreSQL match_rewards 테이블에서 플레이어의 최근 경기 기록을 최신순으로 조회합니다.
+func loadRecentMatchHistory(ctx context.Context, database *sql.DB, playerID int64, limit int) ([]*MatchHistoryEntry, error) {
+	if database == nil || playerID <= 0 {
+		return nil, errors.New("유효하지 않은 전적 조회 입력입니다")
+	}
+	rows, err := database.QueryContext(ctx,
+		`SELECT match_id, rank, kills, survive_seconds, coins_delta, trophies_delta,
+		        EXTRACT(EPOCH FROM settled_at)::BIGINT
+		 FROM match_rewards
+		 WHERE player_id = $1
+		 ORDER BY settled_at DESC
+		 LIMIT $2`,
+		playerID, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	entries := make([]*MatchHistoryEntry, 0, limit)
+	for rows.Next() {
+		e := &MatchHistoryEntry{}
+		if err := rows.Scan(
+			&e.MatchId,
+			&e.Rank,
+			&e.Kills,
+			&e.SurviveSeconds,
+			&e.CoinsDelta,
+			&e.TrophiesDelta,
+			&e.SettledAtUnix,
+		); err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
+// [27단계] Redis ZSET 트로피 리더보드에 단일 플레이어의 최신 트로피 점수를 반영합니다. (장애 시 비치명적)
+func syncPlayerLeaderboardScore(ctx context.Context, playerID int64, trophies int64) {
+	if rdb == nil || playerID <= 0 {
+		return
+	}
+	if trophies < 0 {
+		trophies = 0
+	}
+	if err := rdb.ZAdd(ctx, leaderboardZSetKey, redis.Z{
+		Score:  float64(trophies),
+		Member: strconv.FormatInt(playerID, 10),
+	}).Err(); err != nil {
+		log.Printf("[Redis] 리더보드 점수 동기화 경고(player=%d): %v", playerID, err)
+	}
+}
+
+// [27단계] Redis ZSET 이 비어 있거나 TTL 만료 상태이면 PostgreSQL 상위 100명으로 안전하게 워밍업합니다.
+func ensureLeaderboardCache(ctx context.Context, database *sql.DB) error {
+	if rdb == nil || database == nil {
+		return errors.New("storage unavailable")
+	}
+	exists, err := rdb.Exists(ctx, leaderboardSyncKey).Result()
+	if err != nil {
+		return err
+	}
+	if exists > 0 {
+		return nil
+	}
+
+	rows, err := database.QueryContext(ctx,
+		`SELECT id, trophies FROM players ORDER BY trophies DESC, id ASC LIMIT $1`,
+		leaderboardSeedLimit,
+	)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	members := make([]redis.Z, 0, leaderboardSeedLimit)
+	for rows.Next() {
+		var id, trophies int64
+		if err := rows.Scan(&id, &trophies); err != nil {
+			return err
+		}
+		if trophies < 0 {
+			trophies = 0
+		}
+		members = append(members, redis.Z{
+			Score:  float64(trophies),
+			Member: strconv.FormatInt(id, 10),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	pipe := rdb.TxPipeline()
+	pipe.Del(ctx, leaderboardZSetKey)
+	if len(members) > 0 {
+		pipe.ZAdd(ctx, leaderboardZSetKey, members...)
+		pipe.Expire(ctx, leaderboardZSetKey, leaderboardCacheTTL+time.Minute)
+	}
+	pipe.Set(ctx, leaderboardSyncKey, "1", leaderboardCacheTTL)
+	_, err = pipe.Exec(ctx)
+	return err
+}
+
+// [27단계] Redis ZSET 캐시 우선 조회 + PostgreSQL 자동 폴백으로 트로피 TOP N 리더보드와 내 글로벌 순위를 반환합니다.
+func loadTrophyLeaderboard(ctx context.Context, database *sql.DB, myPlayerID int64, myTrophies int64, limit int) ([]*LeaderboardEntry, int32, error) {
+	if database == nil {
+		return nil, 0, errors.New("DB 연결이 없습니다")
+	}
+	if rdb != nil {
+		if entries, myRank, err := loadTrophyLeaderboardFromRedis(ctx, database, myPlayerID, limit); err == nil {
+			return entries, myRank, nil
+		} else {
+			log.Printf("[리더보드] Redis 조회 실패로 PostgreSQL 폴백을 사용합니다: %v", err)
+		}
+	}
+	return loadTrophyLeaderboardFromDB(ctx, database, myPlayerID, myTrophies, limit)
+}
+
+func loadTrophyLeaderboardFromRedis(ctx context.Context, database *sql.DB, myPlayerID int64, limit int) ([]*LeaderboardEntry, int32, error) {
+	if err := ensureLeaderboardCache(ctx, database); err != nil {
+		return nil, 0, err
+	}
+	zs, err := rdb.ZRevRangeWithScores(ctx, leaderboardZSetKey, 0, int64(limit-1)).Result()
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var myRank int32
+	if myPlayerID > 0 {
+		r, rankErr := rdb.ZRevRank(ctx, leaderboardZSetKey, strconv.FormatInt(myPlayerID, 10)).Result()
+		if rankErr == nil {
+			myRank = int32(r + 1)
+		}
+	}
+
+	if len(zs) == 0 {
+		return []*LeaderboardEntry{}, myRank, nil
+	}
+
+	ids := make([]int64, 0, len(zs))
+	scoreMap := make(map[int64]int64, len(zs))
+	for _, z := range zs {
+		memberStr, ok := z.Member.(string)
+		if !ok {
+			continue
+		}
+		id, parseErr := strconv.ParseInt(memberStr, 10, 64)
+		if parseErr != nil || id <= 0 {
+			continue
+		}
+		ids = append(ids, id)
+		scoreMap[id] = int64(math.Round(z.Score))
+	}
+	if len(ids) == 0 {
+		return []*LeaderboardEntry{}, myRank, nil
+	}
+
+	metaMap, err := loadLeaderboardPlayerMeta(ctx, database, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	entries := make([]*LeaderboardEntry, 0, len(ids))
+	for _, id := range ids {
+		meta, ok := metaMap[id]
+		if !ok {
+			continue
+		}
+		trophies := scoreMap[id]
+		if meta.trophies > trophies {
+			trophies = meta.trophies
+		}
+		entries = append(entries, &LeaderboardEntry{
+			PlayerId:          id,
+			Nickname:          displayNickname(id, meta.nickname),
+			Trophies:          trophies,
+			EquippedCharacter: meta.equippedCharacter,
+		})
+	}
+	// 동점자 순서를 트로피 내림차순 → ID 오름차순으로 일관 정렬하고 최종 순위를 부여합니다.
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].Trophies != entries[j].Trophies {
+			return entries[i].Trophies > entries[j].Trophies
+		}
+		return entries[i].PlayerId < entries[j].PlayerId
+	})
+	for i, e := range entries {
+		e.Rank = int32(i + 1)
+		if e.PlayerId == myPlayerID && myRank == 0 {
+			myRank = e.Rank
+		}
+	}
+	return entries, myRank, nil
+}
+
+type leaderboardPlayerMeta struct {
+	nickname          string
+	trophies          int64
+	equippedCharacter string
+}
+
+func loadLeaderboardPlayerMeta(ctx context.Context, database *sql.DB, ids []int64) (map[int64]leaderboardPlayerMeta, error) {
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "$" + strconv.Itoa(i+1)
+		args[i] = id
+	}
+	query := `SELECT id, nickname, trophies, equipped_character FROM players WHERE id IN (` + strings.Join(placeholders, ",") + `)`
+	rows, err := database.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[int64]leaderboardPlayerMeta, len(ids))
+	for rows.Next() {
+		var id, trophies int64
+		var nick, eqChar string
+		if err := rows.Scan(&id, &nick, &trophies, &eqChar); err != nil {
+			return nil, err
+		}
+		eqChar = strings.TrimSpace(eqChar)
+		if eqChar == "" {
+			eqChar = defaultCharacterID
+		}
+		out[id] = leaderboardPlayerMeta{
+			nickname:          nick,
+			trophies:          trophies,
+			equippedCharacter: eqChar,
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func loadTrophyLeaderboardFromDB(ctx context.Context, database *sql.DB, myPlayerID int64, myTrophies int64, limit int) ([]*LeaderboardEntry, int32, error) {
+	rows, err := database.QueryContext(ctx,
+		`SELECT id, nickname, trophies, equipped_character
+		 FROM players
+		 ORDER BY trophies DESC, id ASC
+		 LIMIT $1`,
+		limit,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	entries := make([]*LeaderboardEntry, 0, limit)
+	var rank int32 = 1
+	for rows.Next() {
+		var id, trophies int64
+		var nick, eqChar string
+		if err := rows.Scan(&id, &nick, &trophies, &eqChar); err != nil {
+			return nil, 0, err
+		}
+		eqChar = strings.TrimSpace(eqChar)
+		if eqChar == "" {
+			eqChar = defaultCharacterID
+		}
+		entries = append(entries, &LeaderboardEntry{
+			Rank:              rank,
+			PlayerId:          id,
+			Nickname:          displayNickname(id, nick),
+			Trophies:          trophies,
+			EquippedCharacter: eqChar,
+		})
+		rank++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	var myRank int32
+	if myPlayerID > 0 {
+		var countAhead int64
+		if err := database.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM players WHERE trophies > $1 OR (trophies = $1 AND id < $2)`,
+			myTrophies, myPlayerID,
+		).Scan(&countAhead); err == nil {
+			myRank = int32(countAhead + 1)
+		}
+	}
+	return entries, myRank, nil
 }
 
 // [25단계] 방 락 밖에서 매치 참가자 전체의 DB 보상을 비동기 정산하고, 접속 중인 클라이언트에게 최신 프로필을 개인 푸시합니다.
@@ -913,6 +1280,8 @@ func settleMatchRewardsAsync(matchID string, rankings []*RankEntry, targets map[
 		if alreadySettled {
 			log.Printf("[정산 중복 차단] 매치=%s 플레이어=%d 이미 정산 완료되어 스킵합니다.", matchID, entry.PlayerId)
 		} else if profile != nil {
+			// [27단계] 매치 보상 확정 직후 Redis 트로피 리더보드 ZSET 에 최신 점수를 즉시 반영합니다.
+			syncPlayerLeaderboardScore(ctx, profile.ID, profile.Trophies)
 			log.Printf("[정산 완료] 매치=%s 플레이어=%d 순위=%d위 킬=%d 코인=+%d 트로피=%+d -> 누적(코인=%d, 트로피=%d)",
 				matchID, entry.PlayerId, entry.Rank, entry.Kills, appliedCoins, appliedTrophies, profile.Coins, profile.Trophies)
 		}
@@ -3126,9 +3495,9 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		res.Success = false             // 실패로 표시합니다.
 		res.Message = "디바이스 ID가 너무 깁니다" // 이유를 적습니다.
 	} else {
-		ctx, cancel := context.WithTimeout(r.Context(), dbTimeout) // DB 작업 제한시간을 정합니다.
-		defer cancel()                                             // 함수가 끝나면 정리합니다.
-		profile, dbErr := getOrCreatePlayer(ctx, req.DeviceId)     // [PostgreSQL] 유저 프로필을 조회하거나 기본 재화/아이템으로 가입시킵니다.
+		ctx, cancel := context.WithTimeout(r.Context(), dbTimeout)              // DB 작업 제한시간을 정합니다.
+		defer cancel()                                                          // 함수가 끝나면 정리합니다.
+		profile, dbErr := getOrCreatePlayer(ctx, req.DeviceId, req.GetNickname()) // [PostgreSQL] 유저 프로필을 조회하거나 기본 재화/아이템으로 가입시킵니다.
 		if dbErr != nil {                                          // 실패했다면
 			log.Println("[DB] 유저 조회/가입 실패:", dbErr)                                   // 이유를 기록합니다.
 			http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable) // 503 을 돌려줍니다.
@@ -3156,6 +3525,90 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/x-protobuf") // 프로토콜 버퍼 데이터라고 표시합니다.
 	w.Write(out)                                             // 응답을 보냅니다.
+}
+
+// [27단계] 로비 프로필·최근 10경기 전적·트로피 TOP 10 리더보드 조회(HTTP POST + Protobuf) 핸들러입니다.
+func lobbyProfileHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST 방식만 사용할 수 있습니다", http.StatusMethodNotAllowed)
+		return
+	}
+	ip := getClientIP(r)
+	if !lobbyLimiter.Allow(ip) {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "요청이 너무 많습니다. 잠시 후 다시 시도하세요", http.StatusTooManyRequests)
+		return
+	}
+	token := extractToken(r)
+	if token == "" {
+		http.Error(w, "세션 토큰이 필요합니다", http.StatusUnauthorized)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), dbTimeout)
+	defer cancel()
+
+	playerID, valid, err := validateToken(ctx, token)
+	if err != nil {
+		log.Println("[Redis] 로비 프로필 토큰 조회 실패:", err)
+		http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable)
+		return
+	}
+	if !valid {
+		http.Error(w, "유효하지 않거나 만료된 세션 토큰입니다", http.StatusUnauthorized)
+		return
+	}
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+	if err != nil {
+		http.Error(w, "요청을 읽을 수 없습니다", http.StatusBadRequest)
+		return
+	}
+	req := &GetLobbyProfileReq{}
+	if len(body) > 0 {
+		if err := proto.Unmarshal(body, req); err != nil {
+			http.Error(w, "패킷 형식이 올바르지 않습니다", http.StatusBadRequest)
+			return
+		}
+	}
+
+	historyLimit := clampQueryLimit(req.GetHistoryLimit(), defaultHistoryLimit, maxHistoryLimit)
+	leaderboardLimit := clampQueryLimit(req.GetLeaderboardLimit(), defaultLeaderboardLimit, maxLeaderboardLimit)
+
+	profile, err := loadPlayerProfileByID(ctx, db, playerID)
+	if err != nil {
+		log.Printf("[DB] 로비 프로필 조회 실패(player=%d): %v", playerID, err)
+		http.Error(w, "프로필을 조회할 수 없습니다", http.StatusServiceUnavailable)
+		return
+	}
+
+	history, err := loadRecentMatchHistory(ctx, db, playerID, historyLimit)
+	if err != nil {
+		log.Printf("[DB] 최근 전적 조회 실패(player=%d): %v", playerID, err)
+		history = []*MatchHistoryEntry{}
+	}
+
+	leaderboard, myGlobalRank, err := loadTrophyLeaderboard(ctx, db, playerID, profile.Trophies, leaderboardLimit)
+	if err != nil {
+		log.Printf("[DB] 리더보드 조회 실패(player=%d): %v", playerID, err)
+		leaderboard = []*LeaderboardEntry{}
+	}
+
+	res := &GetLobbyProfileRes{
+		Success:       true,
+		Message:       "조회 성공",
+		Profile:       profile.toProto(),
+		RecentMatches: history,
+		Leaderboard:   leaderboard,
+		MyGlobalRank:  myGlobalRank,
+	}
+	out, err := proto.Marshal(res)
+	if err != nil {
+		http.Error(w, "응답 생성 실패", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-protobuf")
+	w.Write(out)
 }
 
 // 이동 입력 패킷(PlayerInput) 하나를 검증하고 방에 전달하는 도우미 함수입니다. true 면 도배이므로 내보내야 합니다.
@@ -3286,11 +3739,13 @@ func main() {
 	}
 	initStorage()             // 필수 환경변수를 검사하고 DB·Redis 에 연결합니다.
 	go loginLimiter.janitor() // 오래된 IP 기록을 청소하는 고루틴을 시작합니다.
+	go lobbyLimiter.janitor() // [27단계] 오래된 로비 조회 제한 기록을 청소하는 고루틴을 시작합니다.
 
-	mux := http.NewServeMux()              // 주소별 처리 함수를 등록할 안내판을 만듭니다.
-	mux.HandleFunc("/", homeHandler)       // 기본 주소입니다.
-	mux.HandleFunc("/login", loginHandler) // 로그인 주소입니다.
-	mux.HandleFunc("/ws", wsHandler)       // 실시간 주소입니다.
+	mux := http.NewServeMux()                             // 주소별 처리 함수를 등록할 안내판을 만듭니다.
+	mux.HandleFunc("/", homeHandler)                      // 기본 주소입니다.
+	mux.HandleFunc("/login", loginHandler)                // 로그인 주소입니다.
+	mux.HandleFunc("/lobby/profile", lobbyProfileHandler) // [27단계] 로비 전적·리더보드 조회 주소입니다.
+	mux.HandleFunc("/ws", wsHandler)                      // 실시간 주소입니다.
 
 	addr := getEnv("GAME_LISTEN_ADDR", defaultListenAddr) // 접속을 기다릴 주소를 정합니다.
 	server := &http.Server{
