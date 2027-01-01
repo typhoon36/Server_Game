@@ -2095,6 +2095,125 @@ func (x *GetLobbyProfileRes) GetMyGlobalRank() int32 {
 	return 0
 }
 
+// [28단계 추가] 캐릭터 및 스킨 장착 변경 요청입니다. (POST /lobby/equip, Authorization: Bearer <token>)
+type EquipItemReq struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 장착할 캐릭터 ID입니다. (비어 있으면 현재 장착 캐릭터 유지)
+	CharacterId string `protobuf:"bytes,1,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	// 장착할 스킨 ID입니다. (비어 있으면 현재 장착 스킨 유지)
+	SkinId        string `protobuf:"bytes,2,opt,name=skin_id,json=skinId,proto3" json:"skin_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EquipItemReq) Reset() {
+	*x = EquipItemReq{}
+	mi := &file_protocol_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EquipItemReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EquipItemReq) ProtoMessage() {}
+
+func (x *EquipItemReq) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EquipItemReq.ProtoReflect.Descriptor instead.
+func (*EquipItemReq) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *EquipItemReq) GetCharacterId() string {
+	if x != nil {
+		return x.CharacterId
+	}
+	return ""
+}
+
+func (x *EquipItemReq) GetSkinId() string {
+	if x != nil {
+		return x.SkinId
+	}
+	return ""
+}
+
+// [28단계 추가] 캐릭터 및 스킨 장착 변경 응답입니다.
+type EquipItemRes struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 장착 변경 성공 여부입니다. (미해금 아이템 또는 화이트리스트 위반 시 false)
+	Success bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	// 결과 안내 또는 거부 사유 문구입니다.
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// DB 에 확정 저장된 최신 유저 프로필입니다.
+	Profile       *UserProfile `protobuf:"bytes,3,opt,name=profile,proto3" json:"profile,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EquipItemRes) Reset() {
+	*x = EquipItemRes{}
+	mi := &file_protocol_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EquipItemRes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EquipItemRes) ProtoMessage() {}
+
+func (x *EquipItemRes) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EquipItemRes.ProtoReflect.Descriptor instead.
+func (*EquipItemRes) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *EquipItemRes) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *EquipItemRes) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *EquipItemRes) GetProfile() *UserProfile {
+	if x != nil {
+		return x.Profile
+	}
+	return nil
+}
+
 // [서버 패킷 포장지] 서버 -> 유니티로 가는 모든 패킷은 이 포장지에 담깁니다.
 // oneof = "아래 중 딱 하나만 들어 있다"는 뜻입니다. 유니티는 무엇이 들어 있는지 보고 처리합니다.
 type ServerMessage struct {
@@ -2117,7 +2236,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_protocol_proto_msgTypes[27]
+	mi := &file_protocol_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2129,7 +2248,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[27]
+	mi := &file_protocol_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2142,7 +2261,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{27}
+	return file_protocol_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ServerMessage) GetPayload() isServerMessage_Payload {
@@ -2467,7 +2586,14 @@ const file_protocol_proto_rawDesc = "" +
 	"\aprofile\x18\x03 \x01(\v2\x11.game.UserProfileR\aprofile\x12>\n" +
 	"\x0erecent_matches\x18\x04 \x03(\v2\x17.game.MatchHistoryEntryR\rrecentMatches\x128\n" +
 	"\vleaderboard\x18\x05 \x03(\v2\x16.game.LeaderboardEntryR\vleaderboard\x12$\n" +
-	"\x0emy_global_rank\x18\x06 \x01(\x05R\fmyGlobalRank\"\xf1\x03\n" +
+	"\x0emy_global_rank\x18\x06 \x01(\x05R\fmyGlobalRank\"J\n" +
+	"\fEquipItemReq\x12!\n" +
+	"\fcharacter_id\x18\x01 \x01(\tR\vcharacterId\x12\x17\n" +
+	"\askin_id\x18\x02 \x01(\tR\x06skinId\"o\n" +
+	"\fEquipItemRes\x12\x18\n" +
+	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12+\n" +
+	"\aprofile\x18\x03 \x01(\v2\x11.game.UserProfileR\aprofile\"\xf1\x03\n" +
 	"\rServerMessage\x120\n" +
 	"\bsnapshot\x18\x01 \x01(\v2\x12.game.RoomSnapshotH\x00R\bsnapshot\x12)\n" +
 	"\x05enter\x18\x02 \x01(\v2\x11.game.PlayerEnterH\x00R\x05enter\x12)\n" +
@@ -2495,7 +2621,7 @@ func file_protocol_proto_rawDescGZIP() []byte {
 	return file_protocol_proto_rawDescData
 }
 
-var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_protocol_proto_goTypes = []any{
 	(*LoginRequest)(nil),       // 0: game.LoginRequest
 	(*UserProfile)(nil),        // 1: game.UserProfile
@@ -2524,7 +2650,9 @@ var file_protocol_proto_goTypes = []any{
 	(*LeaderboardEntry)(nil),   // 24: game.LeaderboardEntry
 	(*GetLobbyProfileReq)(nil), // 25: game.GetLobbyProfileReq
 	(*GetLobbyProfileRes)(nil), // 26: game.GetLobbyProfileRes
-	(*ServerMessage)(nil),      // 27: game.ServerMessage
+	(*EquipItemReq)(nil),       // 27: game.EquipItemReq
+	(*EquipItemRes)(nil),       // 28: game.EquipItemRes
+	(*ServerMessage)(nil),      // 29: game.ServerMessage
 }
 var file_protocol_proto_depIdxs = []int32{
 	1,  // 0: game.LoginResponse.profile:type_name -> game.UserProfile
@@ -2549,20 +2677,21 @@ var file_protocol_proto_depIdxs = []int32{
 	1,  // 19: game.GetLobbyProfileRes.profile:type_name -> game.UserProfile
 	23, // 20: game.GetLobbyProfileRes.recent_matches:type_name -> game.MatchHistoryEntry
 	24, // 21: game.GetLobbyProfileRes.leaderboard:type_name -> game.LeaderboardEntry
-	16, // 22: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
-	7,  // 23: game.ServerMessage.enter:type_name -> game.PlayerEnter
-	8,  // 24: game.ServerMessage.leave:type_name -> game.PlayerLeave
-	9,  // 25: game.ServerMessage.correction:type_name -> game.PositionCorrection
-	17, // 26: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
-	18, // 27: game.ServerMessage.collect_gem:type_name -> game.CollectGem
-	19, // 28: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
-	21, // 29: game.ServerMessage.match_end:type_name -> game.MatchEnd
-	22, // 30: game.ServerMessage.match_reward:type_name -> game.MatchRewardResult
-	31, // [31:31] is the sub-list for method output_type
-	31, // [31:31] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	1,  // 22: game.EquipItemRes.profile:type_name -> game.UserProfile
+	16, // 23: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
+	7,  // 24: game.ServerMessage.enter:type_name -> game.PlayerEnter
+	8,  // 25: game.ServerMessage.leave:type_name -> game.PlayerLeave
+	9,  // 26: game.ServerMessage.correction:type_name -> game.PositionCorrection
+	17, // 27: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
+	18, // 28: game.ServerMessage.collect_gem:type_name -> game.CollectGem
+	19, // 29: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
+	21, // 30: game.ServerMessage.match_end:type_name -> game.MatchEnd
+	22, // 31: game.ServerMessage.match_reward:type_name -> game.MatchRewardResult
+	32, // [32:32] is the sub-list for method output_type
+	32, // [32:32] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_protocol_proto_init() }
@@ -2575,7 +2704,7 @@ func file_protocol_proto_init() {
 		(*ClientMessage_Attack)(nil),
 		(*ClientMessage_SelectCard)(nil),
 	}
-	file_protocol_proto_msgTypes[27].OneofWrappers = []any{
+	file_protocol_proto_msgTypes[29].OneofWrappers = []any{
 		(*ServerMessage_Snapshot)(nil),
 		(*ServerMessage_Enter)(nil),
 		(*ServerMessage_Leave)(nil),
@@ -2592,7 +2721,7 @@ func file_protocol_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_proto_rawDesc), len(file_protocol_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   28,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
