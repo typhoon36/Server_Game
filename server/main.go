@@ -328,6 +328,117 @@ const mobIDBase int64 = 1 << 40
 // [보안] 쿼리 토큰(?token=...) 허용 여부입니다. 기본 false 이며 환경변수 ALLOW_QUERY_TOKEN=true 일 때만 켭니다.
 var allowQueryToken = false
 
+// [30단계] 게임 모드별 방 정원·매칭·봇 충원·자기장·보상 배율 규칙 정의입니다.
+type gameModeSpec struct {
+	mode             GameMode
+	name             string
+	queryKey         string
+	maxPlayers       int
+	minHumanStart    int
+	lobbyWaitTicks   uint32
+	soloBotFillTicks uint32
+	fillBotsOnStart  bool
+	instantBotStart  bool
+	maxRespawns      int
+	initBoundX       float32
+	initBoundZ       float32
+	phase1EndTick    uint32
+	phase2EndTick    uint32
+	durationTicks    uint32
+	coinMult         float64
+	trophyMult       float64
+	spawnBoss        bool
+	spawnBoxes       bool
+	spawnDrones      bool
+}
+
+// [30단계] 게임 모드 열거형을 서버 권위 규칙표로 반환합니다.
+func getGameModeSpec(mode GameMode) gameModeSpec {
+	switch mode {
+	case GameMode_GAME_MODE_BOT_PRACTICE:
+		return gameModeSpec{
+			mode:             GameMode_GAME_MODE_BOT_PRACTICE,
+			name:             "봇 연습전",
+			queryKey:         "bot_practice",
+			maxPlayers:       maxRoomPlayers,
+			minHumanStart:    1,
+			lobbyWaitTicks:   0,
+			soloBotFillTicks: 0,
+			fillBotsOnStart:  true,
+			instantBotStart:  true,
+			maxRespawns:      maxRespawns,
+			initBoundX:       mapLimitXF32,
+			initBoundZ:       mapLimitZF32,
+			phase1EndTick:    phase1EndTick,
+			phase2EndTick:    phase2EndTick,
+			durationTicks:    matchDurationTicks,
+			coinMult:         0.3,
+			trophyMult:       0.0,
+			spawnBoss:        true,
+			spawnBoxes:       true,
+			spawnDrones:      true,
+		}
+	case GameMode_GAME_MODE_SPEED_DUEL:
+		return gameModeSpec{
+			mode:             GameMode_GAME_MODE_SPEED_DUEL,
+			name:             "스피드 듀얼",
+			queryKey:         "speed_duel",
+			maxPlayers:       2,
+			minHumanStart:    2,
+			lobbyWaitTicks:   40,  // 2인 모이면 2초 후 즉시 시작
+			soloBotFillTicks: 160, // 1인 대기 8초 초과 시 AI 봇 1기 충원 후 시작
+			fillBotsOnStart:  true,
+			instantBotStart:  false,
+			maxRespawns:      0, // 단판 1v1 결투 (부활 없음)
+			initBoundX:       26.0,
+			initBoundZ:       13.0,
+			phase1EndTick:    400,  // 0:20
+			phase2EndTick:    1200, // 1:00
+			durationTicks:    1800, // 1:30
+			coinMult:         0.6,
+			trophyMult:       0.5,
+			spawnBoss:        false,
+			spawnBoxes:       true,
+			spawnDrones:      false,
+		}
+	default:
+		return gameModeSpec{
+			mode:             GameMode_GAME_MODE_BATTLE_ROYALE,
+			name:             "배틀로얄",
+			queryKey:         "battle_royale",
+			maxPlayers:       maxRoomPlayers,
+			minHumanStart:    minPlayersToStart,
+			lobbyWaitTicks:   lobbyWaitTicks,
+			soloBotFillTicks: 300, // 1인 대기 15초 초과 시 AI 봇 충원 후 시작
+			fillBotsOnStart:  true,
+			instantBotStart:  false,
+			maxRespawns:      maxRespawns,
+			initBoundX:       mapLimitXF32,
+			initBoundZ:       mapLimitZF32,
+			phase1EndTick:    phase1EndTick,
+			phase2EndTick:    phase2EndTick,
+			durationTicks:    matchDurationTicks,
+			coinMult:         1.0,
+			trophyMult:       1.0,
+			spawnBoss:        true,
+			spawnBoxes:       true,
+			spawnDrones:      true,
+		}
+	}
+}
+
+// [30단계] 쿼리 문자열(?mode=...)을 GameMode 열거형으로 안전하게 파싱합니다.
+func parseGameModeParam(raw string) GameMode {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "bot_practice", "practice", "bot", "1":
+		return GameMode_GAME_MODE_BOT_PRACTICE
+	case "speed_duel", "duel", "1v1", "2":
+		return GameMode_GAME_MODE_SPEED_DUEL
+	default:
+		return GameMode_GAME_MODE_BATTLE_ROYALE
+	}
+}
+
 // 6인 스폰 포인트입니다. 직사각형 비율에 맞춘 6개 지점입니다. (x, z 순서)
 var spawnPoints = [maxRoomPlayers][2]float32{
 	{42, 0},
@@ -336,6 +447,26 @@ var spawnPoints = [maxRoomPlayers][2]float32{
 	{-42, 0},
 	{-21, -19},
 	{21, -19},
+}
+
+// [30단계] 스피드 듀얼(1v1) 전용 근접 대칭 스폰 포인트입니다.
+var speedDuelSpawnPoints = [2][2]float32{
+	{-16, 0},
+	{16, 0},
+}
+
+// 모드와 스폰 인덱스에 맞는 초기 좌표를 돌려주는 도우미입니다.
+func spawnPointForMode(mode GameMode, idx int) [2]float32 {
+	if mode == GameMode_GAME_MODE_SPEED_DUEL {
+		if idx < 0 || idx >= len(speedDuelSpawnPoints) {
+			idx = 0
+		}
+		return speedDuelSpawnPoints[idx]
+	}
+	if idx < 0 || idx >= len(spawnPoints) {
+		idx = 0
+	}
+	return spawnPoints[idx]
 }
 
 // 에너지 캡슐 고정 위치 10곳입니다.
@@ -1137,6 +1268,21 @@ func calculateMatchReward(rank int32, totalPlayers int, kills int32, surviveTime
 	return coinsDelta, trophiesDelta
 }
 
+// [30단계] 게임 모드별 보상 배율과 AI 봇 제외 규칙을 적용한 최종 (코인, 트로피) 변동량을 산정합니다.
+func calculateModeMatchReward(mode GameMode, playerID int64, rank int32, totalPlayers int, kills int32, surviveTime float32) (int64, int64) {
+	if playerID <= 0 {
+		return 0, 0
+	}
+	baseCoins, baseTrophies := calculateMatchReward(rank, totalPlayers, kills, surviveTime)
+	spec := getGameModeSpec(mode)
+	coins := int64(math.Round(float64(baseCoins) * spec.coinMult))
+	trophies := int64(math.Round(float64(baseTrophies) * spec.trophyMult))
+	if coins < 0 {
+		coins = 0
+	}
+	return coins, trophies
+}
+
 // 참가 인원(2~6인)과 순위에 따른 기본 트로피 변동량을 반환합니다.
 func baseRankTrophyDelta(rank int32, totalPlayers int) int64 {
 	switch {
@@ -1881,11 +2027,20 @@ type Member struct {
 	nextZapTick    uint32           // C05 다음 발동 틱입니다.
 	nextMeteorTick uint32           // C10 다음 발동 틱입니다.
 	orbReady       map[int64]uint32 // C09 구체가 대상별로 다시 피해를 줄 수 있는 틱입니다.
+
+	// [30단계] 서버 권위 AI 봇 상태입니다. (isBot == true 이면 playerID 는 음수 -1, -2, ... 를 사용합니다)
+	isBot           bool    // 서버가 조종하는 AI 봇인지 나타냅니다.
+	botRoamX        float32 // 순찰 목표 X 좌표입니다.
+	botRoamZ        float32 // 순찰 목표 Z 좌표입니다.
+	botRoamUntil    uint32  // 이 매치 틱 이후 새 순찰 좌표를 정합니다.
+	botStrafeSign   float32 // 전투 중 좌/우 선회 방향(+1 또는 -1)입니다.
+	botStrafeUntil  uint32  // 이 매치 틱 이후 선회 방향을 바꿉니다.
 }
 
 // 방 하나의 정보 양식입니다.
 type Room struct {
 	id      int               // 방 번호입니다.
+	mode    GameMode          // [30단계] 이 방의 게임 모드입니다. (배틀로얄 / 봇 연습전 / 스피드 듀얼)
 	mu      sync.Mutex        // 이 방의 칠판을 한 번에 한 명씩만 고치게 하는 열쇠입니다.
 	members map[int64]*Member // 방에 속한 사람들의 칠판입니다.
 	dirty   bool              // 마지막 방송 이후 칠판이 바뀌었는지 나타냅니다.
@@ -1899,20 +2054,23 @@ type Room struct {
 	meteors     []*meteor     // 예약된 유성 장판 목록입니다.
 	nextGemID   int64         // 다음 보석 번호입니다.
 	nextMobID   int64         // 다음 몬스터 번호입니다.
+	nextBotID   int64         // [30단계] 음수 AI 봇 ID 발급기입니다. (-1, -2, ...)
 	bossSpawned bool          // 보스를 이미 소환했는지 나타냅니다.
 
+	botFillEnabled    bool         // [30단계] JoinWithMode 로 생성된 방에서 부족 인원 AI 봇 자동 충원을 활성화합니다.
 	started           bool         // 매치가 시작되었는지 나타냅니다.
 	ended             bool         // 매치가 끝났는지 나타냅니다.
 	matchID           string       // [25단계] 현재 매치의 고유 ID입니다. (중복 정산 방지 키)
 	settlementStarted bool         // [25단계] 메모리 1차 중복 정산 방지 플래그입니다.
 	matchTick         uint32       // 매치 시작 후 흐른 틱 수입니다.
-	lobbyTicks     uint32       // 최소 인원이 모인 뒤 흐른 대기 틱 수입니다.
-	startPlayers   int          // 매치 시작 시점의 인원 수입니다.
-	departed       []*RankEntry // 매치 진행 중 이탈한 플레이어의 생존 시간·킬 기록입니다. (순위표 누락 방지)
-	endTicks       uint32       // 매치 종료 후 흐른 틱 수입니다.
-	closeRequested bool         // 종료 후 방을 닫아야 한다는 표시입니다.
-	closing        bool         // 방 닫기 작업을 이미 시작했는지 나타냅니다.
-	closed         bool         // stop 통로를 이미 닫았는지 나타냅니다.
+	lobbyTicks        uint32       // 최소 인원이 모인 뒤 흐른 대기 틱 수입니다.
+	soloWaitTicks     uint32       // [30단계] 1인 대기 중 AI 봇 자동 충원까지 흐른 대기 틱 수입니다.
+	startPlayers      int          // 매치 시작 시점의 인원 수입니다.
+	departed          []*RankEntry // 매치 진행 중 이탈한 플레이어의 생존 시간·킬 기록입니다. (순위표 누락 방지)
+	endTicks          uint32       // 매치 종료 후 흐른 틱 수입니다.
+	closeRequested    bool         // 종료 후 방을 닫아야 한다는 표시입니다.
+	closing           bool         // 방 닫기 작업을 이미 시작했는지 나타냅니다.
+	closed            bool         // stop 통로를 이미 닫았는지 나타냅니다.
 }
 
 // 방들을 관리하는 관리자(Room Manager) 양식입니다.
@@ -1986,35 +2144,69 @@ func moveToward(x, z *float32, tx, tz, step float32) {
 
 // ---------- 시간·페이즈·자기장 계산 도우미 ----------
 
-// 틱 번호로 현재 페이즈(1, 2, 3)를 알려 주는 함수입니다.
-func phaseForTick(t uint32) int32 {
-	if t < phase1EndTick { // 0:00 ~ 1:00 이라면
-		return 1 // 파밍기입니다.
+// [30단계] 모드 규칙과 매치 틱을 기준으로 현재 페이즈(1, 2, 3)를 계산하는 함수입니다.
+func phaseForModeTick(spec gameModeSpec, t uint32) int32 {
+	if t < spec.phase1EndTick {
+		return 1
 	}
-	if t < phase2EndTick { // 1:00 ~ 2:30 이라면
-		return 2 // 압박기입니다.
+	if t < spec.phase2EndTick {
+		return 2
 	}
-	return 3 // 서든데스입니다.
+	return 3
 }
 
-// 틱 번호로 현재 안전 구역의 가로(X)·세로(Z) "반변 길이"(m)를 계산하는 함수입니다.
-func safeBoundsForTick(t uint32) (float32, float32) {
-	if t < phase1EndTick {
-		return mapLimitXF32, mapLimitZF32
+// 틱 번호로 현재 페이즈(1, 2, 3)를 알려 주는 함수입니다. (배틀로얄 기준 호환 래퍼)
+func phaseForTick(t uint32) int32 {
+	return phaseForModeTick(getGameModeSpec(GameMode_GAME_MODE_BATTLE_ROYALE), t)
+}
+
+// [30단계] 모드 규칙과 매치 틱으로 현재 안전 구역의 가로(X)·세로(Z) 반변 길이(m)를 계산하는 함수입니다.
+func safeBoundsForModeTick(spec gameModeSpec, t uint32) (float32, float32) {
+	initX := float64(spec.initBoundX)
+	initZ := float64(spec.initBoundZ)
+	p2X := phase2EndBoundX
+	p2Z := phase2EndBoundZ
+	if initX < p2X*1.5 {
+		// 스피드 듀얼 등 초기 자기장이 축소된 모드는 초기 반경 대비 비율 축소를 적용합니다.
+		p2X = initX * 0.42
+		p2Z = initZ * 0.42
 	}
-	if t < phase2EndTick {
-		f := float64(t-phase1EndTick) / float64(phase2EndTick-phase1EndTick)
-		bx := float32(mapLimitX + (phase2EndBoundX-mapLimitX)*f)
-		bz := float32(mapLimitZ + (phase2EndBoundZ-mapLimitZ)*f)
+	p3X := phase3EndBoundX
+	p3Z := phase3EndBoundZ
+	if p2X < p3X*1.5 {
+		p3X = p2X * 0.35
+		p3Z = p2Z * 0.35
+	}
+
+	if t < spec.phase1EndTick {
+		return float32(initX), float32(initZ)
+	}
+	if t < spec.phase2EndTick {
+		span := float64(spec.phase2EndTick - spec.phase1EndTick)
+		if span <= 0 {
+			return float32(p2X), float32(p2Z)
+		}
+		f := float64(t-spec.phase1EndTick) / span
+		bx := float32(initX + (p2X-initX)*f)
+		bz := float32(initZ + (p2Z-initZ)*f)
 		return bx, bz
 	}
-	if t >= matchDurationTicks {
-		return phase3EndBoundX, phase3EndBoundZ
+	if t >= spec.durationTicks {
+		return float32(p3X), float32(p3Z)
 	}
-	f := float64(t-phase2EndTick) / float64(matchDurationTicks-phase2EndTick)
-	bx := float32(phase2EndBoundX + (phase3EndBoundX-phase2EndBoundX)*f)
-	bz := float32(phase2EndBoundZ + (phase3EndBoundZ-phase2EndBoundZ)*f)
+	span := float64(spec.durationTicks - spec.phase2EndTick)
+	if span <= 0 {
+		return float32(p3X), float32(p3Z)
+	}
+	f := float64(t-spec.phase2EndTick) / span
+	bx := float32(p2X + (p3X-p2X)*f)
+	bz := float32(p2Z + (p3Z-p2Z)*f)
 	return bx, bz
+}
+
+// 틱 번호로 현재 안전 구역의 가로(X)·세로(Z) "반변 길이"(m)를 계산하는 함수입니다. (배틀로얄 기준 호환 래퍼)
+func safeBoundsForTick(t uint32) (float32, float32) {
+	return safeBoundsForModeTick(getGameModeSpec(GameMode_GAME_MODE_BATTLE_ROYALE), t)
 }
 
 // 방의 현재 매치 경과 시간(초)을 돌려주는 함수입니다.
@@ -2152,11 +2344,12 @@ func (r *Room) snapshotLocked() []byte {
 			ExplodeTick: mt.at,                            // 폭발하는 방 전체 틱입니다. (server_tick 과 같은 기준)
 		})
 	}
+	spec := getGameModeSpec(r.mode)
 	var phase int32 = 0 // 대기 중이면 페이즈 0 입니다.
 	if r.started {      // 매치가 시작되었다면
-		phase = phaseForTick(r.matchTick) // 현재 페이즈를 계산합니다.
+		phase = phaseForModeTick(spec, r.matchTick) // 현재 페이즈를 계산합니다.
 	}
-	sbX, sbZ := safeBoundsForTick(r.matchTick)
+	sbX, sbZ := safeBoundsForModeTick(spec, r.matchTick)
 	return marshalServerMessage(&ServerMessage{
 		Payload: &ServerMessage_Snapshot{Snapshot: &RoomSnapshot{
 			Players:     players,
@@ -2169,6 +2362,8 @@ func (r *Room) snapshotLocked() []byte {
 			Phase:       phase,
 			Mobs:        mobList,
 			Meteors:     zones,
+			GameMode:    spec.mode,
+			MaxPlayers:  int32(spec.maxPlayers),
 		}},
 	})
 }
@@ -2190,15 +2385,35 @@ func (r *Room) Count() int {
 	return len(r.members) // 현재 인원 수를 돌려줍니다.
 }
 
-// 현재 웹소켓이 실제로 연결되어 있는 접속자 수를 돌려주는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
+// 현재 웹소켓이 실제로 연결되어 있는 실유저 접속자 수를 돌려주는 함수입니다. (AI 봇 제외, 방 열쇠를 쥔 상태에서 호출)
 func (r *Room) connectedCountLocked() int {
 	n := 0
 	for _, m := range r.members {
-		if m.client != nil {
+		if m.client != nil && !m.isBot {
 			n++
 		}
 	}
 	return n
+}
+
+// [30단계] 방에 실유저(연결 끊김 유예 포함)가 1명 이상 남아 있는지 확인합니다. (좀비 봇 방 정리용)
+func (r *Room) hasHumanMemberLocked() bool {
+	for _, m := range r.members {
+		if !m.isBot {
+			return true
+		}
+	}
+	return false
+}
+
+// [30단계] 영구 탈락하지 않은 실유저가 1명 이상 남아 있는지 확인합니다. (봇 연습전 즉시 종료용)
+func (r *Room) hasAliveHumanContenderLocked() bool {
+	for _, m := range r.members {
+		if !m.isBot && !m.eliminated {
+			return true
+		}
+	}
+	return false
 }
 
 // [안티치트] 패킷 빈도를 세는 함수입니다. 돌려주는 값: (접속을 끊어야 하는가, 이 패킷을 버려야 하는가)
@@ -2290,7 +2505,13 @@ func (r *Room) SetAttack(c *Client, dirX, dirZ float64, auto bool) bool {
 	if drop { // 허용량 초과라면
 		return false // 버립니다.
 	}
-	if !r.started || r.ended || m.isDead { // 매치 전/후이거나 죽어 있다면
+	r.fireAttackLocked(m, dirX, dirZ, auto)
+	return false // 문제 없습니다.
+}
+
+// [30단계] 실유저와 서버 권위 AI 봇이 공용으로 사용하는 서버 권위 투사체 발사 함수입니다. (방 열쇠를 쥔 상태에서 호출)
+func (r *Room) fireAttackLocked(m *Member, dirX, dirZ float64, auto bool) bool {
+	if m == nil || !r.started || r.ended || m.isDead { // 매치 전/후이거나 죽어 있다면
 		return false // 공격을 무시합니다.
 	}
 	if r.matchTick < m.attackReadyTick { // 쿨타임이 안 끝났다면
@@ -2356,7 +2577,7 @@ func (r *Room) SetAttack(c *Client, dirX, dirZ float64, auto bool) bool {
 	}
 	m.attackReadyTick = r.matchTick + m.attackCooldown(r.matchTick) // 다음 공격 가능 틱을 정합니다.
 	r.dirty = true                                                  // 방송하라고 표시합니다.
-	return false                                                    // 문제 없습니다.
+	return true
 }
 
 // 선분(a -> b)과 원(중심 c, 반지름 rad)이 닿는지 검사하는 함수입니다. 돌려주는 값: (선분 위 가장 가까운 점의 위치 0~1, 닿았는지)
@@ -2599,7 +2820,8 @@ func (r *Room) applyDamageLocked(target *Member, dmg float32, killerID int64) {
 		}
 		r.killRewardLocked(killerID, true) // 플레이어 처치 보상(C06, C08)을 줍니다.
 	}
-	if phaseForTick(r.matchTick) == 1 && target.respawnsLeft > 0 { // Phase 1 이고 부활 횟수가 남았다면
+	spec := getGameModeSpec(r.mode)
+	if phaseForModeTick(spec, r.matchTick) == 1 && target.respawnsLeft > 0 { // Phase 1 이고 부활 횟수가 남았다면
 		target.respawnsLeft--                                                  // 부활 횟수를 줄입니다.
 		target.respawnAtTick = r.matchTick + respawnDelayTicks                 // 3초 뒤 부활을 예약합니다.
 		log.Printf("[전투] 방 %d 플레이어 %d 사망 (3초 후 부활 예정)", r.id, target.playerID) // 기록을 남깁니다.
@@ -2894,14 +3116,25 @@ func (r *Room) newMobLocked(kind int, x, z float32, hp, radius float32) *mob {
 	}
 }
 
-// 상자·드론을 배치하는 함수입니다. (매치 시작 때 1번 호출)
+// 상자·드론을 배치하는 함수입니다. (매치 시작 때 1번 호출, 모드별 초기 안전 구역 및 배치 규칙을 반영합니다)
 func (r *Room) spawnMobsLocked() {
-	r.mobs = r.mobs[:0]          // 기존 몬스터를 비웁니다.
-	for _, s := range boxSpots { // 상자 위치마다
-		r.mobs = append(r.mobs, r.newMobLocked(mobBox, s[0], s[1], boxHP, boxRadius)) // 상자를 만듭니다.
+	spec := getGameModeSpec(r.mode)
+	r.mobs = r.mobs[:0] // 기존 몬스터를 비웁니다.
+	if spec.spawnBoxes {
+		for _, s := range boxSpots { // 상자 위치마다
+			if absF32(s[0]) > spec.initBoundX-1.0 || absF32(s[1]) > spec.initBoundZ-1.0 {
+				continue // 스피드 듀얼 등 축소 자기장 밖 상자는 배치하지 않습니다.
+			}
+			r.mobs = append(r.mobs, r.newMobLocked(mobBox, s[0], s[1], boxHP, boxRadius)) // 상자를 만듭니다.
+		}
 	}
-	for _, s := range droneSpots { // 드론 위치마다
-		r.mobs = append(r.mobs, r.newMobLocked(mobDrone, s[0], s[1], droneHP, droneRadius)) // 드론을 만듭니다.
+	if spec.spawnDrones {
+		for _, s := range droneSpots { // 드론 위치마다
+			if absF32(s[0]) > spec.initBoundX-1.0 || absF32(s[1]) > spec.initBoundZ-1.0 {
+				continue
+			}
+			r.mobs = append(r.mobs, r.newMobLocked(mobDrone, s[0], s[1], droneHP, droneRadius)) // 드론을 만듭니다.
+		}
 	}
 }
 
@@ -3210,7 +3443,8 @@ func (r *Room) stepDroneLocked(d *mob) {
 
 // 몬스터 전체를 한 틱 진행시키는 함수입니다. (리스폰, 보스 소환, AI) (방 열쇠를 쥔 상태에서 호출)
 func (r *Room) stepMobsLocked() {
-	if !r.bossSpawned && r.matchTick >= phase1EndTick { // 1:00 이 되었는데 아직 보스가 없다면
+	spec := getGameModeSpec(r.mode)
+	if spec.spawnBoss && !r.bossSpawned && r.matchTick >= spec.phase1EndTick { // Phase 2 진입 시 보스 소환
 		r.bossSpawned = true // 소환했다고 표시합니다.
 		boss := r.newMobLocked(mobBoss, 0, 0, bossHP, bossRadius)
 		boss.nextSpread = r.matchTick + bossInitSpreadDelay
@@ -3266,14 +3500,231 @@ func (r *Room) stepPlayersLocked() {
 	}
 }
 
+// [30단계] 빈 슬롯을 음수 ID(-1, -2, ...) 서버 권위 AI 봇으로 채우는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
+func (r *Room) fillBotsLocked() int {
+	spec := getGameModeSpec(r.mode)
+	if len(r.members) >= spec.maxPlayers {
+		return 0
+	}
+	var used [maxRoomPlayers]bool
+	for _, mm := range r.members {
+		if mm.spawnIndex >= 0 && mm.spawnIndex < maxRoomPlayers {
+			used[mm.spawnIndex] = true
+		}
+	}
+	added := 0
+	for len(r.members) < spec.maxPlayers {
+		idx := 0
+		for idx < spec.maxPlayers-1 && used[idx] {
+			idx++
+		}
+		used[idx] = true
+		r.nextBotID--
+		botID := r.nextBotID
+		sp := spawnPointForMode(r.mode, idx)
+		strafe := float32(1.0)
+		if (-botID)%2 == 0 {
+			strafe = -1.0
+		}
+		bot := &Member{
+			playerID:       botID,
+			isBot:          true,
+			client:         nil,
+			x:              sp[0],
+			y:              0,
+			z:              sp[1],
+			spawnIndex:     idx,
+			hp:             playerMaxHP,
+			respawnsLeft:   spec.maxRespawns,
+			level:          1,
+			nextExp:        baseNextExp,
+			botStrafeSign:  strafe,
+			botStrafeUntil: 40 + uint32((-botID)*13%40),
+		}
+		r.members[botID] = bot
+		added++
+		enter := marshalServerMessage(&ServerMessage{
+			Payload: &ServerMessage_Enter{Enter: &PlayerEnter{
+				PlayerId: bot.playerID,
+				Position: &Vector3{X: bot.x, Y: bot.y, Z: bot.z},
+			}},
+		})
+		if enter != nil {
+			r.broadcastLocked(enter, botID)
+		}
+	}
+	if added > 0 {
+		r.dirty = true
+		log.Printf("[AI 봇] 방 %d(%s) AI 봇 %d기 충원 완료 (총 %d/%d명)", r.id, spec.name, added, len(r.members), spec.maxPlayers)
+	}
+	return added
+}
+
+// [30단계] 서버 권위 AI 봇들의 20Hz 이동·파밍·교전·자동 카드 선택을 수행하는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
+func (r *Room) stepBotsLocked() {
+	if !r.started || r.ended {
+		return
+	}
+	spec := getGameModeSpec(r.mode)
+	bx, bz := safeBoundsForModeTick(spec, r.matchTick)
+
+	for _, m := range r.members {
+		if !m.isBot || m.isDead {
+			continue
+		}
+
+		// 1) 레벨업 카드 대기 중이면 즉시 0번 카드를 선택해 성장합니다.
+		if len(m.pending) > 0 {
+			r.applyCardLocked(m, 0)
+		}
+
+		// 2) 가장 가까운 살아 있는 적(실유저/다른 봇)을 탐색합니다.
+		var enemy *Member
+		enemyDist := math.MaxFloat64
+		for _, o := range r.members {
+			if o == m || o.isDead {
+				continue
+			}
+			d := dist2D(float64(o.x), float64(o.z), float64(m.x), float64(m.z))
+			if d < enemyDist {
+				enemyDist = d
+				enemy = o
+			}
+		}
+
+		// 3) 주변 경험치 보석과 파괴 가능한 몬스터(캡슐/드론)를 탐색합니다.
+		var nearGem *gem
+		gemDist := 10.0
+		for _, g := range r.gems {
+			if absF32(g.x) > bx-1.5 || absF32(g.z) > bz-1.5 {
+				continue
+			}
+			d := dist2D(float64(g.x), float64(g.z), float64(m.x), float64(m.z))
+			if d < gemDist {
+				gemDist = d
+				nearGem = g
+			}
+		}
+
+		var nearMob *mob
+		mobDist := 11.0
+		for _, mb := range r.mobs {
+			if !mb.alive {
+				continue
+			}
+			if absF32(mb.x) > bx-1.0 || absF32(mb.z) > bz-1.0 {
+				continue
+			}
+			d := dist2D(float64(mb.x), float64(mb.z), float64(m.x), float64(m.z))
+			if d < mobDist {
+				mobDist = d
+				nearMob = mb
+			}
+		}
+
+		// 4) 이동 방향 결정: 안전 구역 복귀 > 적 교전 거리 유지/선회 > 보석 파밍 > 몹 접근 > 안전 구역 순찰
+		var dirX, dirZ float64
+		marginX := bx - 2.0
+		marginZ := bz - 2.0
+		if marginX < 1.0 {
+			marginX = bx * 0.5
+		}
+		if marginZ < 1.0 {
+			marginZ = bz * 0.5
+		}
+
+		if absF32(m.x) > marginX || absF32(m.z) > marginZ {
+			// 자기장 가장자리·외부라면 중앙 쪽으로 즉시 복귀합니다.
+			dirX = -float64(m.x)
+			dirZ = -float64(m.z)
+		} else if enemy != nil && enemyDist <= 18.0 {
+			if r.matchTick >= m.botStrafeUntil {
+				if m.botStrafeSign >= 0 {
+					m.botStrafeSign = -1.0
+				} else {
+					m.botStrafeSign = 1.0
+				}
+				m.botStrafeUntil = r.matchTick + uint32(35+mrand.Intn(45))
+			}
+			toX := float64(enemy.x - m.x)
+			toZ := float64(enemy.z - m.z)
+			if enemyDist > 1e-4 {
+				nx := toX / enemyDist
+				nz := toZ / enemyDist
+				sx := -nz * float64(m.botStrafeSign)
+				sz := nx * float64(m.botStrafeSign)
+				if enemyDist > 9.0 {
+					dirX = nx*0.85 + sx*0.35
+					dirZ = nz*0.85 + sz*0.35
+				} else if enemyDist < 5.0 {
+					dirX = -nx*0.65 + sx*0.75
+					dirZ = -nz*0.65 + sz*0.75
+				} else {
+					dirX = sx
+					dirZ = sz
+				}
+			}
+		} else if nearGem != nil {
+			dirX = float64(nearGem.x - m.x)
+			dirZ = float64(nearGem.z - m.z)
+		} else if nearMob != nil && mobDist > 4.5 {
+			dirX = float64(nearMob.x - m.x)
+			dirZ = float64(nearMob.z - m.z)
+		} else {
+			roamDist := dist2D(float64(m.x), float64(m.z), float64(m.botRoamX), float64(m.botRoamZ))
+			if r.matchTick >= m.botRoamUntil || roamDist < 2.0 || absF32(m.botRoamX) > marginX || absF32(m.botRoamZ) > marginZ {
+				m.botRoamX = (mrand.Float32()*2 - 1) * marginX * 0.85
+				m.botRoamZ = (mrand.Float32()*2 - 1) * marginZ * 0.85
+				m.botRoamUntil = r.matchTick + uint32(55+mrand.Intn(55))
+			}
+			dirX = float64(m.botRoamX - m.x)
+			dirZ = float64(m.botRoamZ - m.z)
+		}
+
+		if dLen := math.Hypot(dirX, dirZ); dLen > 1e-4 {
+			// AI 봇 이동 속도는 실유저 기본 속도의 88%로 조절해 자연스럽고 공정한 교전을 만듭니다.
+			step := moveStepPerTick * m.moveMult(r.matchTick) * 0.88
+			m.x = clampF32(m.x+float32(dirX/dLen)*step, mapLimitXF32)
+			m.z = clampF32(m.z+float32(dirZ/dLen)*step, mapLimitZF32)
+			r.dirty = true
+		}
+
+		// 5) 사격 판단: 사거리 내 적 우선, 없으면 몬스터를 향해 약간의 인간적인 오차를 두고 발사합니다.
+		if r.matchTick >= m.attackReadyTick {
+			var aimX, aimZ float64
+			shouldShoot := false
+			if enemy != nil && enemyDist <= 14.0 {
+				aimX = float64(enemy.x - m.x)
+				aimZ = float64(enemy.z - m.z)
+				shouldShoot = true
+			} else if nearMob != nil && mobDist <= 11.0 {
+				aimX = float64(nearMob.x - m.x)
+				aimZ = float64(nearMob.z - m.z)
+				shouldShoot = true
+			}
+			if shouldShoot {
+				spread := (mrand.Float64()*2.0 - 1.0) * 0.11 // 약 ±6도 자연 조준 오차
+				cs, sn := math.Cos(spread), math.Sin(spread)
+				rx := aimX*cs - aimZ*sn
+				rz := aimX*sn + aimZ*cs
+				if r.fireAttackLocked(m, rx, rz, false) {
+					// 봇 연사 템포를 실유저보다 살짝 여유 있게(+3~6틱) 유지합니다.
+					m.attackReadyTick += uint32(3 + mrand.Intn(4))
+				}
+			}
+		}
+	}
+}
+
 // 자기장 밖에 있는 사람에게 주기적으로 피해를 주는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
 func (r *Room) stepZoneLocked() {
 	if r.matchTick%zoneDamageIntervalTicks != 0 { // 피해 간격(1초)이 아니라면
 		return // 이번 틱에는 피해가 없습니다.
 	}
-	bx, bz := safeBoundsForTick(r.matchTick) // 지금 가로·세로 안전 구역 반변 길이입니다.
-	dmg := float32(zoneDamagePhase12)        // 기본 피해입니다.
-	if phaseForTick(r.matchTick) == 3 {      // Phase 3 라면
+	spec := getGameModeSpec(r.mode)
+	bx, bz := safeBoundsForModeTick(spec, r.matchTick) // 지금 가로·세로 안전 구역 반변 길이입니다.
+	dmg := float32(zoneDamagePhase12)                  // 기본 피해입니다.
+	if phaseForModeTick(spec, r.matchTick) == 3 {      // Phase 3 라면
 		dmg = zoneDamagePhase3 // 피해가 2배입니다.
 	}
 	for _, m := range r.members { // 모든 사람을 검사합니다.
@@ -3288,9 +3739,10 @@ func (r *Room) stepZoneLocked() {
 
 // 현재 안전 구역 안에 있는 스폰 포인트 중 하나를 무작위로 고르는 함수입니다. 없으면 맵 중앙입니다.
 func (r *Room) pickRespawnLocked() (float32, float32) {
-	bx, bz := safeBoundsForTick(r.matchTick)     // 지금 가로·세로 안전 구역 반변 길이입니다.
-	candidates := make([]int, 0, maxRoomPlayers) // 후보 번호 목록입니다.
-	for i, sp := range spawnPoints {             // 모든 스폰 포인트를 살펴봅니다.
+	spec := getGameModeSpec(r.mode)
+	bx, bz := safeBoundsForModeTick(spec, r.matchTick) // 지금 가로·세로 안전 구역 반변 길이입니다.
+	candidates := make([]int, 0, maxRoomPlayers)       // 후보 번호 목록입니다.
+	for i, sp := range spawnPoints {                   // 모든 스폰 포인트를 살펴봅니다.
 		if absF32(sp[0]) <= bx && absF32(sp[1]) <= bz { // 안전 구역 안이라면
 			candidates = append(candidates, i) // 후보에 넣습니다.
 		}
@@ -3322,39 +3774,44 @@ func (r *Room) stepRespawnLocked() {
 
 // 매치를 시작하는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
 func (r *Room) startMatchLocked() {
-	r.started = true                 // 매치 시작 표시를 켭니다.
-	r.matchID = generateMatchID(r.id) // [25단계] 이번 매치 고유 ID 를 발급합니다.
-	r.settlementStarted = false      // [25단계] 정산 가드를 초기화합니다.
-	r.matchTick = 0                  // 매치 틱을 0 으로 시작합니다.
-	r.startPlayers = len(r.members) // 시작 인원을 기록합니다.
-	r.departed = nil                // 이전 이탈 기록을 비웁니다.
-	for _, m := range r.members {   // 모든 사람을 초기 상태로 만듭니다.
-		m.hp = playerMaxHP                 // 체력을 가득 채웁니다.
-		m.isDead = false                   // 생존 상태입니다.
-		m.eliminated = false               // 탈락이 아닙니다.
-		m.respawnsLeft = maxRespawns       // 부활 횟수를 채웁니다.
-		m.kills = 0                        // 킬 수를 0 으로 합니다.
-		m.attackReadyTick = 0              // 바로 공격할 수 있게 합니다.
-		m.level = 1                        // 레벨 1 에서 시작합니다.
-		m.exp = 0                          // 경험치 0 입니다.
-		m.nextExp = baseNextExp            // 다음 레벨 필요 경험치 100 입니다.
-		m.cards = [numCards]int{}          // 카드를 모두 비웁니다.
-		m.pending = nil                    // 선택 대기를 비웁니다.
-		m.levelUpQueue = 0                 // 쌓인 레벨업을 비웁니다.
-		m.buffUntilTick = 0                // 버프를 끕니다.
-		m.nextZapTick = 0                  // C05 타이머를 비웁니다.
-		m.nextMeteorTick = 0               // C10 타이머를 비웁니다.
-		m.orbReady = nil                   // C09 쿨타임 표를 비웁니다.
-		m.x = spawnPoints[m.spawnIndex][0] // 자기 스폰 포인트로 옮깁니다.
-		m.z = spawnPoints[m.spawnIndex][1] // 앞뒤 위치도 옮깁니다.
+	spec := getGameModeSpec(r.mode)
+	if r.botFillEnabled && spec.fillBotsOnStart && len(r.members) < spec.maxPlayers {
+		r.fillBotsLocked()
 	}
-	r.projectiles = r.projectiles[:0]                          // 투사체를 비웁니다.
-	r.gems = r.gems[:0]                                        // 보석을 비웁니다.
-	r.meteors = r.meteors[:0]                                  // 유성 예약을 비웁니다.
-	r.bossSpawned = false                                      // 보스를 아직 소환하지 않은 상태로 합니다.
-	r.spawnMobsLocked()                                        // 상자 10개와 드론 6개를 배치합니다.
-	r.dirty = true                                             // 방송하라고 표시합니다.
-	log.Printf("[매치] 방 %d 매치 시작! (%d명)", r.id, r.startPlayers) // 기록을 남깁니다.
+	r.started = true                  // 매치 시작 표시를 켭니다.
+	r.matchID = generateMatchID(r.id) // [25단계] 이번 매치 고유 ID 를 발급합니다.
+	r.settlementStarted = false       // [25단계] 정산 가드를 초기화합니다.
+	r.matchTick = 0                   // 매치 틱을 0 으로 시작합니다.
+	r.startPlayers = len(r.members)   // 시작 인원을 기록합니다.
+	r.departed = nil                  // 이전 이탈 기록을 비웁니다.
+	for _, m := range r.members {     // 모든 사람을 초기 상태로 만듭니다.
+		m.hp = playerMaxHP                   // 체력을 가득 채웁니다.
+		m.isDead = false                     // 생존 상태입니다.
+		m.eliminated = false                 // 탈락이 아닙니다.
+		m.respawnsLeft = spec.maxRespawns    // 모드별 부활 횟수를 채웁니다.
+		m.kills = 0                          // 킬 수를 0 으로 합니다.
+		m.attackReadyTick = 0                // 바로 공격할 수 있게 합니다.
+		m.level = 1                          // 레벨 1 에서 시작합니다.
+		m.exp = 0                            // 경험치 0 입니다.
+		m.nextExp = baseNextExp              // 다음 레벨 필요 경험치 100 입니다.
+		m.cards = [numCards]int{}            // 카드를 모두 비웁니다.
+		m.pending = nil                      // 선택 대기를 비웁니다.
+		m.levelUpQueue = 0                   // 쌓인 레벨업을 비웁니다.
+		m.buffUntilTick = 0                  // 버프를 끕니다.
+		m.nextZapTick = 0                    // C05 타이머를 비웁니다.
+		m.nextMeteorTick = 0                 // C10 타이머를 비웁니다.
+		m.orbReady = nil                     // C09 쿨타임 표를 비웁니다.
+		sp := spawnPointForMode(r.mode, m.spawnIndex)
+		m.x = sp[0]                          // 모드별 스폰 포인트로 옮깁니다.
+		m.z = sp[1]                          // 앞뒤 위치도 옮깁니다.
+	}
+	r.projectiles = r.projectiles[:0] // 투사체를 비웁니다.
+	r.gems = r.gems[:0]               // 보석을 비웁니다.
+	r.meteors = r.meteors[:0]         // 유성 예약을 비웁니다.
+	r.bossSpawned = false             // 보스를 아직 소환하지 않은 상태로 합니다.
+	r.spawnMobsLocked()               // 모드 규칙에 맞춰 상자·드론을 배치합니다.
+	r.dirty = true                    // 방송하라고 표시합니다.
+	log.Printf("[매치] 방 %d(%s) 매치 시작! (총 %d명, 실유저 %d명)", r.id, spec.name, r.startPlayers, r.connectedCountLocked())
 }
 
 // 매치 종료 조건을 검사하고, 끝났다면 MatchEnd 를 방송하고 보상 정산을 시작하는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
@@ -3362,7 +3819,8 @@ func (r *Room) checkMatchEndLocked() {
 	if r.ended {
 		return // 이미 종료 처리된 매치는 다시 종료/정산하지 않습니다.
 	}
-	contenders := 0               // 아직 탈락하지 않은 사람 수입니다.
+	spec := getGameModeSpec(r.mode)
+	contenders := 0               // 아직 탈락하지 않은 사람(봇 포함) 수입니다.
 	var last *Member              // 마지막으로 확인한 생존 후보입니다.
 	for _, m := range r.members { // 모든 사람을 살펴봅니다.
 		if !m.eliminated { // 영구 탈락이 아니라면
@@ -3370,9 +3828,10 @@ func (r *Room) checkMatchEndLocked() {
 			last = m     // 기억해 둡니다.
 		}
 	}
-	timeUp := r.matchTick >= matchDurationTicks            // 3분 30초가 지났는지 확인합니다.
+	timeUp := r.matchTick >= spec.durationTicks            // 모드별 제한 시간이 지났는지 확인합니다.
 	lastStanding := r.startPlayers >= 2 && contenders <= 1 // 2명 이상으로 시작했고 생존 후보가 1명 이하인지 확인합니다.
-	if !timeUp && !lastStanding {                          // 둘 다 아니라면
+	practiceHumanOut := r.mode == GameMode_GAME_MODE_BOT_PRACTICE && !r.hasAliveHumanContenderLocked()
+	if !timeUp && !lastStanding && !practiceHumanOut {
 		return // 매치를 계속합니다.
 	}
 	if r.matchID == "" {
@@ -3396,7 +3855,7 @@ func (r *Room) checkMatchEndLocked() {
 			st = m.eliminatedAt
 		}
 		rows = append(rows, rankRow{playerID: m.playerID, surviveTime: st, kills: m.kills})
-		if m.client != nil {
+		if m.client != nil && !m.isBot {
 			targets[m.playerID] = m.client
 		}
 		m.pending = nil // 매치 종료 시 대기 중인 카드 선택을 모두 정리합니다.
@@ -3418,7 +3877,7 @@ func (r *Room) checkMatchEndLocked() {
 	rankings := make([]*RankEntry, 0, totalPlayers) // 패킷과 DB 정산에 쓸 순위·보상 목록입니다.
 	for i, row := range rows {
 		rank := int32(i + 1)
-		coinsDelta, trophiesDelta := calculateMatchReward(rank, totalPlayers, row.kills, row.surviveTime)
+		coinsDelta, trophiesDelta := calculateModeMatchReward(r.mode, row.playerID, rank, totalPlayers, row.kills, row.surviveTime)
 		rankings = append(rankings, &RankEntry{
 			Rank:          rank,
 			PlayerId:      row.playerID,
@@ -3451,7 +3910,7 @@ func (r *Room) checkMatchEndLocked() {
 	if r.connectedCountLocked() == 0 {
 		r.closeRequested = true // 접속 중인 유저가 0명이면 정리 대기(10초) 없이 즉시 방을 닫습니다.
 	}
-	log.Printf("[매치] 방 %d(%s) 종료! 우승자=%d, 시간 종료=%v, 실접속=%d명", r.id, r.matchID, winner, timeUp, r.connectedCountLocked()) // 기록을 남깁니다.
+	log.Printf("[매치] 방 %d(%s/%s) 종료! 우승자=%d, 시간 종료=%v, 실접속=%d명", r.id, spec.name, r.matchID, winner, timeUp, r.connectedCountLocked())
 }
 
 // "딱 1틱"만큼 방 전체를 진행시키는 함수입니다. (방 열쇠를 쥔 상태에서 호출)
@@ -3465,20 +3924,44 @@ func (r *Room) stepLocked() {
 		}
 		return // 더 진행할 것이 없습니다.
 	}
+	spec := getGameModeSpec(r.mode)
 	if !r.started { // 아직 대기실 상태라면
-		n := r.connectedCountLocked() // 실제로 연결 중인 접속자 수만 셉니다. (끊긴 유령 인원으로 1인 시작 방지)
-		if n >= minPlayersToStart {   // 최소 인원 이상이라면
-			r.lobbyTicks++ // 대기 시간을 셉니다.
-		} else {
-			r.lobbyTicks = 0 // 인원이 모자라면 처음부터 다시 셉니다.
+		n := r.connectedCountLocked() // 실제로 연결 중인 실유저 수만 셉니다. (끊긴 유령 인원으로 1인 시작 방지)
+		if n == 0 {
+			r.lobbyTicks = 0
+			r.soloWaitTicks = 0
+			return
 		}
-		if n >= maxRoomPlayers || (n >= minPlayersToStart && r.lobbyTicks >= lobbyWaitTicks) { // 6명이 찼거나 10초가 지났다면
-			r.startMatchLocked() // 매치를 시작합니다.
+		if spec.instantBotStart && n >= spec.minHumanStart {
+			r.startMatchLocked()
+			return
+		}
+		if n >= spec.minHumanStart { // 최소 실유저 인원 이상이라면
+			r.lobbyTicks++
+			r.soloWaitTicks = 0
+		} else {
+			r.lobbyTicks = 0
+			if r.botFillEnabled && spec.soloBotFillTicks > 0 {
+				r.soloWaitTicks++
+			} else {
+				r.soloWaitTicks = 0
+			}
+		}
+		readyByPlayers := n >= spec.maxPlayers || (n >= spec.minHumanStart && r.lobbyTicks >= spec.lobbyWaitTicks)
+		readyBySoloBotFill := r.botFillEnabled && spec.soloBotFillTicks > 0 && n >= 1 && r.soloWaitTicks >= spec.soloBotFillTicks
+		if readyByPlayers || readyBySoloBotFill {
+			r.startMatchLocked() // 매치를 시작합니다. (부족 인원은 AI 봇 자동 충원)
 		}
 		return // 이번 틱은 여기까지입니다.
 	}
 
+	if !r.hasHumanMemberLocked() {
+		r.closeRequested = true // 실유저가 모두 퇴장한 좀비 봇 방은 즉시 종료합니다.
+		return
+	}
+
 	r.matchTick++             // 매치 틱을 1 올립니다. (match_time 이 0.05초 늘어납니다)
+	r.stepBotsLocked()        // [30단계] 서버 권위 AI 봇 이동·파밍·교전을 진행합니다.
 	r.stepMobsLocked()        // 몬스터 리스폰·보스 소환·AI 를 진행합니다.
 	r.stepProjectilesLocked() // 투사체를 이동시키고 충돌을 검사합니다.
 	r.stepOrbsLocked()        // C09 수호 구체 접촉 피해를 처리합니다.
@@ -3539,14 +4022,20 @@ func (r *Room) run() {
 
 // ---------- 방 배정 / 재접속 / 퇴장 ----------
 
-// 접속자를 방에 배정하는 함수입니다. 두 번째 반환값이 true 면 "재접속으로 복귀했다"는 뜻입니다.
+// 접속자를 기본 모드(배틀로얄) 방에 배정하는 호환 함수입니다.
 func (rm *RoomManager) Join(c *Client) (*Room, bool) {
+	return rm.JoinWithMode(c, GameMode_GAME_MODE_BATTLE_ROYALE)
+}
+
+// [30단계] 접속자를 지정한 게임 모드(배틀로얄 / 봇 연습전 / 스피드 듀얼)의 독립 매칭 큐 방에 배정합니다.
+// 두 번째 반환값이 true 면 "재접속으로 원래 방에 복귀했다"는 뜻입니다.
+func (rm *RoomManager) JoinWithMode(c *Client, mode GameMode) (*Room, bool) {
 	rm.mu.Lock()         // 관리자 열쇠를 잠급니다.
 	defer rm.mu.Unlock() // 함수가 끝나면 풉니다.
 
 	if room, ok := rm.playerRooms[c.playerID]; ok { // [재접속 확인] 원래 속해 있던 방이 있다면
-		room.mu.Lock()                                                            // 방 열쇠를 잠급니다.
-		if !room.ended && !room.closed {                                          // 이미 종료되거나 닫힌 방으로는 복귀시키지 않습니다.
+		room.mu.Lock()                   // 방 열쇠를 잠급니다.
+		if !room.ended && !room.closed { // 이미 종료되거나 닫힌 방으로는 복귀시키지 않습니다.
 			if m, exists := room.members[c.playerID]; exists { // 자리가 아직 남아 있다면
 				if m.graceTimer != nil { // 유예 타이머가 돌고 있다면
 					m.graceTimer.Stop() // 멈춥니다.
@@ -3581,24 +4070,32 @@ func (rm *RoomManager) Join(c *Client) (*Room, bool) {
 		delete(rm.playerRooms, c.playerID) // 낡은 소속 기록을 지우고 새 대기실로 배정합니다.
 	}
 
-	var target *Room                // 배정할 방입니다.
-	for _, room := range rm.rooms { // 먼저 만들어진 방부터 찾습니다.
-		room.mu.Lock()                                                                  // 방 열쇠를 잠급니다.
-		available := len(room.members) < maxRoomPlayers && !room.started && !room.ended // 자리가 있고 시작 전인 방인지 확인합니다.
-		room.mu.Unlock()                                                                // 방 열쇠를 풉니다.
-		if available {                                                                  // 입장 가능하다면
-			target = room // 이 방으로 정합니다.
-			break         // 더 찾지 않습니다.
+	spec := getGameModeSpec(mode)
+	var target *Room // 배정할 방입니다.
+	if !spec.instantBotStart {
+		// 봇 연습전은 1인 전용 방이므로 다른 유저와 합치지 않고 항상 새 방을 생성합니다.
+		for _, room := range rm.rooms { // 먼저 만들어진 같은 모드의 방부터 찾습니다.
+			room.mu.Lock() // 방 열쇠를 잠급니다.
+			available := room.mode == spec.mode && len(room.members) < spec.maxPlayers && !room.started && !room.ended && !room.closed
+			room.mu.Unlock() // 방 열쇠를 풉니다.
+			if available {   // 입장 가능하다면
+				target = room // 이 방으로 정합니다.
+				break         // 더 찾지 않습니다.
+			}
 		}
 	}
 	if target == nil { // 입장 가능한 방이 없다면
 		target = &Room{
-			id: rm.nextRoomID, members: map[int64]*Member{}, stop: make(chan struct{}), // 번호, 빈 칠판, 중지 통로입니다.
+			id:             rm.nextRoomID,
+			mode:           spec.mode,
+			botFillEnabled: true,
+			members:        map[int64]*Member{},
+			stop:           make(chan struct{}),
 		}
-		rm.nextRoomID++                             // 다음 방 번호를 올립니다.
-		rm.rooms = append(rm.rooms, target)         // 방 목록에 추가합니다.
-		go target.run()                             // 이 방 전용 고정 틱 고루틴을 시작합니다.
-		log.Printf("방 %d 가 새로 만들어졌습니다.", target.id) // 기록을 남깁니다.
+		rm.nextRoomID++                                                                  // 다음 방 번호를 올립니다.
+		rm.rooms = append(rm.rooms, target)                                              // 방 목록에 추가합니다.
+		go target.run()                                                                  // 이 방 전용 고정 틱 고루틴을 시작합니다.
+		log.Printf("방 %d(%s, 정원 %d명)가 새로 만들어졌습니다.", target.id, spec.name, spec.maxPlayers) // 기록을 남깁니다.
 	}
 
 	target.mu.Lock()                    // 방 열쇠를 잠급니다.
@@ -3608,23 +4105,23 @@ func (rm *RoomManager) Join(c *Client) (*Room, bool) {
 			used[mm.spawnIndex] = true // 사용 중으로 표시합니다.
 		}
 	}
-	idx := 0                                  // 고른 스폰 번호입니다.
-	for idx < maxRoomPlayers-1 && used[idx] { // 사용 중인 번호를 건너뛰며
+	idx := 0                                   // 고른 스폰 번호입니다.
+	for idx < spec.maxPlayers-1 && used[idx] { // 사용 중인 번호를 건너뛰며
 		idx++ // 빈 번호를 찾습니다.
 	}
-	spawn := spawnPoints[idx] // 고른 스폰 포인트 좌표입니다.
+	spawn := spawnPointForMode(spec.mode, idx) // 고른 스폰 포인트 좌표입니다.
 	member := &Member{
-		playerID:     c.playerID,  // 플레이어 번호입니다.
-		client:       c,           // 연결된 접속자입니다.
-		x:            spawn[0],    // 시작 좌우 위치입니다.
-		y:            0,           // 시작 높이입니다.
-		z:            spawn[1],    // 시작 앞뒤 위치입니다.
-		windowStart:  time.Now(),  // 패킷 빈도 측정을 시작합니다.
-		spawnIndex:   idx,         // 배정받은 스폰 번호입니다.
-		hp:           playerMaxHP, // 체력을 가득 채웁니다.
-		respawnsLeft: maxRespawns, // 부활 횟수를 채웁니다.
-		level:        1,           // 레벨 1 입니다.
-		nextExp:      baseNextExp, // 다음 레벨 필요 경험치입니다.
+		playerID:     c.playerID,       // 플레이어 번호입니다.
+		client:       c,                // 연결된 접속자입니다.
+		x:            spawn[0],         // 시작 좌우 위치입니다.
+		y:            0,                // 시작 높이입니다.
+		z:            spawn[1],         // 시작 앞뒤 위치입니다.
+		windowStart:  time.Now(),       // 패킷 빈도 측정을 시작합니다.
+		spawnIndex:   idx,              // 배정받은 스폰 번호입니다.
+		hp:           playerMaxHP,      // 체력을 가득 채웁니다.
+		respawnsLeft: spec.maxRespawns, // 모드별 부활 횟수를 채웁니다.
+		level:        1,                // 레벨 1 입니다.
+		nextExp:      baseNextExp,      // 다음 레벨 필요 경험치입니다.
 	}
 	target.members[c.playerID] = member // 칠판에 이 사람을 적습니다.
 	rm.playerRooms[c.playerID] = target // 소속 장부에 적습니다.
@@ -3638,11 +4135,38 @@ func (rm *RoomManager) Join(c *Client) (*Room, bool) {
 	if enter != nil { // 포장에 성공했다면
 		target.broadcastLocked(enter, c.playerID) // 본인을 제외한 모두에게 알립니다.
 	}
+	// 봇 연습전은 대기 시간 없이 AI 봇 5기를 즉시 충원해 매치를 바로 시작합니다.
+	if spec.instantBotStart && !target.started {
+		target.startMatchLocked()
+	}
 	if snap := target.snapshotLocked(); snap != nil { // 방 전체 칠판 사진을 새 사람에게 보냅니다.
 		c.Enqueue(snap) // 우편함에 넣습니다.
 	}
 	target.mu.Unlock()   // 방 열쇠를 풉니다.
 	return target, false // 신규 입장이라고 알립니다.
+}
+
+// [30단계] 대기실(!started) 상태일 때 클라이언트가 보낸 JoinQueueReq 의 게임 모드로 방을 전환합니다.
+// 이미 같은 모드이거나 매치가 시작된 경우에는 기존 방을 그대로 유지합니다.
+func (rm *RoomManager) SwitchMode(current *Room, c *Client, newMode GameMode) *Room {
+	if current == nil || c == nil {
+		return current
+	}
+	spec := getGameModeSpec(newMode)
+	rm.mu.Lock()
+	current.mu.Lock()
+	m, exists := current.members[c.playerID]
+	if !exists || m.client != c || current.started || current.ended || current.closed || current.mode == spec.mode {
+		current.mu.Unlock()
+		rm.mu.Unlock()
+		return current
+	}
+	rm.removeLocked(current, c.playerID)
+	current.mu.Unlock()
+	rm.mu.Unlock()
+
+	nextRoom, _ := rm.JoinWithMode(c, spec.mode)
+	return nextRoom
 }
 
 // 연결이 갑자기 끊겼을 때 호출됩니다.
@@ -3756,9 +4280,9 @@ func (rm *RoomManager) removeLocked(room *Room, playerID int64) {
 		room.broadcastLocked(leave, playerID) // 남은 연결자들에게 알립니다.
 	}
 
-	if len(room.members) == 0 && !room.closed { // 방이 완전히 비었다면 즉시 삭제합니다.
+	if (len(room.members) == 0 || !room.hasHumanMemberLocked()) && !room.closed { // 방이 비었거나 실유저가 0명(AI 봇만 잔류)이라면 즉시 삭제합니다.
 		rm.destroyRoomLocked(room)
-		log.Printf("방 %d 가 비어서 삭제되었습니다.", room.id)
+		log.Printf("방 %d 가 실유저 0명이 되어 즉시 삭제되었습니다.", room.id)
 		return
 	}
 
@@ -4175,11 +4699,13 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 	activeClients[playerID] = client // 새 연결을 등록합니다.
 	activeMutex.Unlock()             // 열쇠를 풉니다.
 
-	room, resumed := roomManager.Join(client) // 방에 배정합니다.
-	if resumed {                              // 재접속이라면
-		log.Printf("플레이어 %d 재접속 복귀 -> 방 %d (현재 %d/%d명, IP=%s)", playerID, room.id, room.Count(), maxRoomPlayers, ip) // 기록을 남깁니다.
+	requestedMode := parseGameModeParam(r.URL.Query().Get("mode"))
+	room, resumed := roomManager.JoinWithMode(client, requestedMode) // [30단계] 모드별 독립 매칭 큐로 방에 배정합니다.
+	roomSpec := getGameModeSpec(room.mode)
+	if resumed { // 재접속이라면
+		log.Printf("플레이어 %d 재접속 복귀 -> 방 %d(%s, 현재 %d/%d명, IP=%s)", playerID, room.id, roomSpec.name, room.Count(), roomSpec.maxPlayers, ip)
 	} else {
-		log.Printf("플레이어 %d 입장 -> 방 %d (현재 %d/%d명, IP=%s)", playerID, room.id, room.Count(), maxRoomPlayers, ip) // 기록을 남깁니다.
+		log.Printf("플레이어 %d 입장 -> 방 %d(%s, 현재 %d/%d명, IP=%s)", playerID, room.id, roomSpec.name, room.Count(), roomSpec.maxPlayers, ip)
 	}
 	defer func() { // 이 함수가 끝날 때 실행할 정리 작업입니다.
 		roomManager.Detach(room, client)       // 재접속 유예 타이머를 시작합니다.
@@ -4220,6 +4746,15 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			case *ClientMessage_SelectCard: // 카드 선택이라면
 				kick = room.SelectCard(client, p.SelectCard.GetCardIndex()) // 카드 선택으로 처리합니다.
+			case *ClientMessage_JoinQueue: // [30단계] 게임 모드 매칭 큐 지정/전환 요청이라면
+				if p.JoinQueue != nil {
+					nextRoom := roomManager.SwitchMode(room, client, p.JoinQueue.GetGameMode())
+					if nextRoom != nil && nextRoom != room {
+						room = nextRoom
+						newSpec := getGameModeSpec(room.mode)
+						log.Printf("플레이어 %d 매칭 큐 전환 -> 방 %d(%s, 현재 %d/%d명)", playerID, room.id, newSpec.name, room.Count(), newSpec.maxPlayers)
+					}
+				}
 			}
 		} else { // [이중 파싱 2단계] 새 포장지로 읽히지 않으면
 			legacy := &PlayerInput{}                              // 구버전 입력 양식을 준비합니다.

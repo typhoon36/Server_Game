@@ -153,8 +153,24 @@ message SelectCard {
   int32 card_index = 1;
 }
 
+// [30단계 추가] 게임 모드 구분 열거형입니다. (매칭 큐 분리 및 모드별 규칙 적용)
+enum GameMode {
+  // 기본 6인 개인전 경쟁 모드입니다. (실유저 우선 매칭, 대기 초과 시 AI 봇 충원)
+  GAME_MODE_BATTLE_ROYALE = 0;
+  // 1인 + AI 봇 5기 즉시 매칭 연습 모드입니다. (코인 30%, 트로피 변동 없음)
+  GAME_MODE_BOT_PRACTICE = 1;
+  // 1v1(2인 또는 1인+1봇) 축소 자기장·빠른 템포 결투 모드입니다. (코인 60%, 트로피 50%)
+  GAME_MODE_SPEED_DUEL = 2;
+}
+
+// [30단계 추가] 매칭 큐 입장/모드 지정 요청 패킷입니다.
+message JoinQueueReq {
+  // 참가하려는 게임 모드입니다.
+  GameMode game_mode = 1;
+}
+
 // [클라이언트 패킷 포장지] 유니티 -> 서버로 가는 모든 패킷은 이 포장지에 담깁니다.
-// oneof = "아래 3가지 중 딱 하나만 들어 있다"는 뜻입니다. 서버는 무엇이 들어 있는지 보고 처리합니다.
+// oneof = "아래 중 딱 하나만 들어 있다"는 뜻입니다. 서버는 무엇이 들어 있는지 보고 처리합니다.
 message ClientMessage {
   oneof payload {
     // 이동 입력입니다. (기존 PlayerInput 을 그대로 담습니다)
@@ -163,6 +179,8 @@ message ClientMessage {
     PlayerAttack attack = 2;
     // 레벨업 카드 선택입니다.
     SelectCard select_card = 3;
+    // [30단계 추가] 게임 모드 매칭 큐 지정 요청입니다.
+    JoinQueueReq join_queue = 4;
   }
 }
 
@@ -246,6 +264,10 @@ message RoomSnapshot {
     // [직사각형 맵 추가] 가로(X)·세로(Z) 현재 안전 구역 반변 길이(m)입니다.
   float safe_bound_x = 9;
   float safe_bound_z = 10;
+
+  // [30단계 추가] 이 방의 게임 모드와 최대 정원입니다. (로비 매칭 오버레이·인게임 타이머 동기화용)
+  GameMode game_mode = 11;
+  int32 max_players = 12;
 }
 
 // [경험치 보석 생성] 서버 -> 유니티: "맵에 경험치 보석이 생겼어요" (화면에 보석을 그리는 용도)
