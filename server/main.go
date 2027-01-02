@@ -71,6 +71,30 @@ var validSkinIDs = map[string]struct{}{
 	"skin_void_violet":  {}, // 보이드 바이올렛 (29단계 상점 해금)
 }
 
+// [29단계] 서버 권위 상점 상품 정의입니다. (가격·재화는 클라이언트가 절대 조작할 수 없도록 서버에서만 결정합니다)
+const (
+	shopCurrencyCoins = "coins"
+	shopCurrencyGems  = "gems"
+)
+
+type shopItemDef struct {
+	ItemID   string
+	Name     string
+	Currency string // "coins" 또는 "gems"
+	Price    int64
+}
+
+// [29단계] 서버 권위 상점 판매 가격표입니다. (Unity HeroCustomizationCatalog 와 100% 동기화)
+var shopCatalog = map[string]shopItemDef{
+	"char_mage":         {ItemID: "char_mage", Name: "아스트랄 메이지", Currency: shopCurrencyCoins, Price: 300},
+	"char_ranger":       {ItemID: "char_ranger", Name: "노바 레인저", Currency: shopCurrencyCoins, Price: 450},
+	"char_rogue":        {ItemID: "char_rogue", Name: "쉐도우 로그", Currency: shopCurrencyCoins, Price: 600},
+	"char_rogue_hooded": {ItemID: "char_rogue_hooded", Name: "팬텀 후드", Currency: shopCurrencyGems, Price: 50},
+	"skin_solar_gold":   {ItemID: "skin_solar_gold", Name: "솔라 골드", Currency: shopCurrencyCoins, Price: 200},
+	"skin_crimson_nova": {ItemID: "skin_crimson_nova", Name: "크림슨 노바", Currency: shopCurrencyCoins, Price: 350},
+	"skin_void_violet":  {ItemID: "skin_void_violet", Name: "보이드 바이올렛", Currency: shopCurrencyGems, Price: 30},
+}
+
 // [27단계] 로비 전적 및 Redis ZSET 트로피 리더보드 설정 상수입니다.
 const (
 	defaultHistoryLimit     = 10
@@ -606,6 +630,16 @@ func migratePlayersSchema(ctx context.Context, database *sql.DB) error {
 		// [27단계] 본인 최근 10경기 조회 및 트로피 리더보드 정렬 성능 최적화 인덱스입니다.
 		`CREATE INDEX IF NOT EXISTS idx_match_rewards_player_recent ON match_rewards (player_id, settled_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_players_trophies_desc ON players (trophies DESC, id ASC)`,
+		// [29단계] 상점 아이템 구매 감사 로그 테이블입니다.
+		`CREATE TABLE IF NOT EXISTS purchase_history (
+			id           BIGSERIAL   PRIMARY KEY,
+			player_id    BIGINT      NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+			item_id      VARCHAR(64) NOT NULL,
+			currency     VARCHAR(16) NOT NULL,
+			price        BIGINT      NOT NULL CHECK (price >= 0),
+			purchased_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_purchase_history_player_recent ON purchase_history (player_id, purchased_at DESC)`,
 	}
 	for _, stmt := range statements {
 		if _, err := database.ExecContext(ctx, stmt); err != nil {
@@ -798,6 +832,161 @@ func equipPlayerItem(ctx context.Context, database *sql.DB, playerID int64, rawC
 	// Redis 트로피 리더보드 점수도 함께 최신화해 둡니다. (리더보드 조회 시 최신 equipped_character 는 DB 에서 함께 읽어 옵니다)
 	syncPlayerLeaderboardScore(ctx, updated.ID, updated.Trophies)
 	return updated, "", nil
+}
+
+// [29단계] 서버 권위 가격표에서 판매 상품을 조회합니다.
+func lookupShopItem(rawItemID string) (shopItemDef, bool) {
+	id := strings.TrimSpace(rawItemID)
+	item, ok := shopCatalog[id]
+	return item, ok
+}
+
+// [29단계] 상점 구매 요청을 순수 로직으로 검증하고 차감할 (coinCost, gemCost) 와 새 unlocked_items 목록을 계산합니다.
+func validatePurchaseRequest(current *PlayerProfile, rawItemID string) (item shopItemDef, coinCost int64, gemCost int64, nextUnlocked []string, alreadyOwned bool, rejectMsg string) {
+	if current == nil {
+		return shopItemDef{}, 0, 0, nil, false, "프로필 정보를 찾을 수 없습니다"
+	}
+
+	id := strings.TrimSpace(rawItemID)
+	if id == "" {
+		return shopItemDef{}, 0, 0, nil, false, "구매할 상품 ID 를 지정해 주세요"
+	}
+
+	// 기본 무료 지급 아이템인지 먼저 확인합니다.
+	if hasUnlockedItem(current.UnlockedItems, id) {
+		found, ok := lookupShopItem(id)
+		if !ok && !isValidCharacterID(id) && !isValidSkinID(id) {
+			return shopItemDef{}, 0, 0, nil, false, "존재하지 않는 상품입니다"
+		}
+		return found, 0, 0, nil, true, "이미 보유 중인 아이템입니다"
+	}
+
+	def, ok := lookupShopItem(id)
+	if !ok {
+		return shopItemDef{}, 0, 0, nil, false, "상점에서 판매하지 않는 상품입니다"
+	}
+
+	switch def.Currency {
+	case shopCurrencyCoins:
+		if current.Coins < def.Price {
+			return def, 0, 0, nil, false, "코인이 부족합니다 (필요: " + strconv.FormatInt(def.Price, 10) + ", 보유: " + strconv.FormatInt(current.Coins, 10) + ")"
+		}
+		coinCost = def.Price
+	case shopCurrencyGems:
+		if current.Gems < def.Price {
+			return def, 0, 0, nil, false, "보석이 부족합니다 (필요: " + strconv.FormatInt(def.Price, 10) + ", 보유: " + strconv.FormatInt(current.Gems, 10) + ")"
+		}
+		gemCost = def.Price
+	default:
+		return def, 0, 0, nil, false, "지원하지 않는 결제 재화입니다"
+	}
+
+	combined := make([]string, 0, len(current.UnlockedItems)+1)
+	combined = append(combined, current.UnlockedItems...)
+	combined = append(combined, def.ItemID)
+	nextUnlocked = normalizeUnlockedItems(combined)
+	return def, coinCost, gemCost, nextUnlocked, false, ""
+}
+
+// [29단계] PostgreSQL 트랜잭션(SELECT ... FOR UPDATE) 내에서 중복 보유·잔액을 검증하고
+// 재화 차감 + unlocked_items 영구 추가 + purchase_history 감사 기록을 원자적으로 수행합니다.
+func purchasePlayerItem(ctx context.Context, database *sql.DB, playerID int64, rawItemID string) (profile *PlayerProfile, purchased shopItemDef, alreadyOwned bool, rejectMsg string, err error) {
+	if database == nil || playerID <= 0 {
+		return nil, shopItemDef{}, false, "", errors.New("유효하지 않은 구매 요청입니다")
+	}
+
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, shopItemDef{}, false, "", err
+	}
+	defer func() {
+		if tx != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	// 1) 플레이어 행을 배타적 잠금(FOR UPDATE)으로 읽어 동시 연타/레이스 컨디션 중복 구매를 원천 차단합니다.
+	current := &PlayerProfile{}
+	var unlockedRaw []byte
+	err = tx.QueryRowContext(ctx,
+		`SELECT id, nickname, coins, gems, trophies, unlocked_items, equipped_character, equipped_skin
+		 FROM players WHERE id = $1 FOR UPDATE`,
+		playerID,
+	).Scan(
+		&current.ID,
+		&current.Nickname,
+		&current.Coins,
+		&current.Gems,
+		&current.Trophies,
+		&unlockedRaw,
+		&current.EquippedCharacter,
+		&current.EquippedSkin,
+	)
+	if err != nil {
+		return nil, shopItemDef{}, false, "", err
+	}
+	current.UnlockedItems = parseUnlockedItems(unlockedRaw)
+	normalizePlayerProfile(current)
+
+	// 2) 서버 권위 가격표 · 중복 보유 · 잔액 부족 검증
+	itemDef, coinCost, gemCost, nextUnlocked, owned, reject := validatePurchaseRequest(current, rawItemID)
+	if reject != "" {
+		_ = tx.Rollback()
+		tx = nil
+		return current, itemDef, owned, reject, nil
+	}
+
+	unlockedJSON, err := json.Marshal(nextUnlocked)
+	if err != nil {
+		return nil, itemDef, false, "", err
+	}
+
+	// 3) DB 레벨 잔액 가드(WHERE coins >= $2 AND gems >= $3)와 함께 재화 차감 및 해금 목록을 원자적으로 갱신합니다.
+	updated := &PlayerProfile{}
+	var updatedUnlockedRaw []byte
+	err = tx.QueryRowContext(ctx,
+		`UPDATE players
+		 SET coins = coins - $2,
+		     gems = gems - $3,
+		     unlocked_items = $4::jsonb
+		 WHERE id = $1 AND coins >= $2 AND gems >= $3
+		 RETURNING id, nickname, coins, gems, trophies, unlocked_items, equipped_character, equipped_skin`,
+		playerID, coinCost, gemCost, string(unlockedJSON),
+	).Scan(
+		&updated.ID,
+		&updated.Nickname,
+		&updated.Coins,
+		&updated.Gems,
+		&updated.Trophies,
+		&updatedUnlockedRaw,
+		&updated.EquippedCharacter,
+		&updated.EquippedSkin,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		_ = tx.Rollback()
+		tx = nil
+		return current, itemDef, false, "재화가 부족합니다", nil
+	}
+	if err != nil {
+		return nil, itemDef, false, "", err
+	}
+
+	// 4) 구매 감사 로그(purchase_history) 적재
+	if _, err = tx.ExecContext(ctx,
+		`INSERT INTO purchase_history (player_id, item_id, currency, price) VALUES ($1, $2, $3, $4)`,
+		playerID, itemDef.ItemID, itemDef.Currency, itemDef.Price,
+	); err != nil {
+		return nil, itemDef, false, "", err
+	}
+
+	if err = tx.Commit(); err != nil {
+		return nil, itemDef, false, "", err
+	}
+	tx = nil
+
+	updated.UnlockedItems = parseUnlockedItems(updatedUnlockedRaw)
+	normalizePlayerProfile(updated)
+	return updated, itemDef, false, "", nil
 }
 
 // DB 에서 읽은 프로필의 음수/빈 문자열/기본 아이템 누락을 안전하게 보정합니다.
@@ -3850,6 +4039,84 @@ func lobbyEquipHandler(w http.ResponseWriter, r *http.Request) {
 	w.Write(out)
 }
 
+// [29단계] 상점 아이템(캐릭터/스킨) 구매 트랜잭션(HTTP POST + Protobuf, Bearer 인증) 핸들러입니다.
+func lobbyPurchaseHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST 방식만 사용할 수 있습니다", http.StatusMethodNotAllowed)
+		return
+	}
+	ip := getClientIP(r)
+	if !lobbyLimiter.Allow(ip) {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "요청이 너무 많습니다. 잠시 후 다시 시도하세요", http.StatusTooManyRequests)
+		return
+	}
+	token := extractToken(r)
+	if token == "" {
+		http.Error(w, "세션 토큰이 필요합니다", http.StatusUnauthorized)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), dbTimeout)
+	defer cancel()
+
+	playerID, valid, err := validateToken(ctx, token)
+	if err != nil {
+		log.Println("[Redis] 상점 구매 토큰 조회 실패:", err)
+		http.Error(w, "서버 점검 중입니다. 잠시 후 다시 시도하세요", http.StatusServiceUnavailable)
+		return
+	}
+	if !valid {
+		http.Error(w, "유효하지 않거나 만료된 세션 토큰입니다", http.StatusUnauthorized)
+		return
+	}
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+	if err != nil {
+		http.Error(w, "요청을 읽을 수 없습니다", http.StatusBadRequest)
+		return
+	}
+	req := &PurchaseItemReq{}
+	if err := proto.Unmarshal(body, req); err != nil {
+		http.Error(w, "패킷 형식이 올바르지 않습니다", http.StatusBadRequest)
+		return
+	}
+
+	profile, itemDef, alreadyOwned, rejectMsg, dbErr := purchasePlayerItem(ctx, db, playerID, req.GetItemId())
+	if dbErr != nil {
+		log.Printf("[DB] 상점 구매 실패(player=%d, item=%s): %v", playerID, req.GetItemId(), dbErr)
+		http.Error(w, "구매 처리를 완료할 수 없습니다", http.StatusServiceUnavailable)
+		return
+	}
+
+	res := &PurchaseItemRes{
+		Success:      rejectMsg == "",
+		Message:      rejectMsg,
+		ItemId:       strings.TrimSpace(req.GetItemId()),
+		Currency:     itemDef.Currency,
+		Profile:      profile.toProto(),
+		AlreadyOwned: alreadyOwned,
+	}
+	if res.Success {
+		res.ItemId = itemDef.ItemID
+		res.PricePaid = itemDef.Price
+		res.Message = itemDef.Name + " 구매가 완료되었습니다!"
+		log.Printf("[상점 구매] 플레이어=%d 상품=%s 결제=%d %s -> 잔액(코인=%d, 보석=%d, 해금=%d개)",
+			playerID, itemDef.ItemID, itemDef.Price, itemDef.Currency, profile.Coins, profile.Gems, len(profile.UnlockedItems))
+	} else {
+		log.Printf("[상점 거절] 플레이어=%d 상품=%s 중복=%v 사유=%s",
+			playerID, req.GetItemId(), alreadyOwned, rejectMsg)
+	}
+
+	out, err := proto.Marshal(res)
+	if err != nil {
+		http.Error(w, "응답 생성 실패", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-protobuf")
+	w.Write(out)
+}
+
 // 이동 입력 패킷(PlayerInput) 하나를 검증하고 방에 전달하는 도우미 함수입니다. true 면 도배이므로 내보내야 합니다.
 func handleMoveInput(room *Room, client *Client, in *PlayerInput) bool {
 	if in == nil || in.GetSequenceId() == 0 { // 비어 있거나 번호가 0 이라면
@@ -3984,8 +4251,9 @@ func main() {
 	mux.HandleFunc("/", homeHandler)                      // 기본 주소입니다.
 	mux.HandleFunc("/login", loginHandler)                // 로그인 주소입니다.
 	mux.HandleFunc("/lobby/profile", lobbyProfileHandler) // [27단계] 로비 전적·리더보드 조회 주소입니다.
-	mux.HandleFunc("/lobby/equip", lobbyEquipHandler)     // [28단계] 로비 캐릭터·스킨 장착 변경 주소입니다.
-	mux.HandleFunc("/ws", wsHandler)                      // 실시간 주소입니다.
+	mux.HandleFunc("/lobby/equip", lobbyEquipHandler)       // [28단계] 로비 캐릭터·스킨 장착 변경 주소입니다.
+	mux.HandleFunc("/lobby/purchase", lobbyPurchaseHandler) // [29단계] 상점 아이템 구매 트랜잭션 주소입니다.
+	mux.HandleFunc("/ws", wsHandler)                        // 실시간 주소입니다.
 
 	addr := getEnv("GAME_LISTEN_ADDR", defaultListenAddr) // 접속을 기다릴 주소를 정합니다.
 	server := &http.Server{

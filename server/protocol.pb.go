@@ -2214,6 +2214,153 @@ func (x *EquipItemRes) GetProfile() *UserProfile {
 	return nil
 }
 
+// [29단계 추가] 상점 아이템(캐릭터/스킨) 구매 요청입니다. (POST /lobby/purchase, Authorization: Bearer <token>)
+// 보안 원칙: 클라이언트는 item_id 만 보내며, 재화 종류(coins/gems)와 가격은 100% 서버 권위 가격표에서 확정합니다.
+type PurchaseItemReq struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 구매할 캐릭터 또는 스킨 ID입니다. (예: "char_mage", "skin_solar_gold")
+	ItemId        string `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PurchaseItemReq) Reset() {
+	*x = PurchaseItemReq{}
+	mi := &file_protocol_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PurchaseItemReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PurchaseItemReq) ProtoMessage() {}
+
+func (x *PurchaseItemReq) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PurchaseItemReq.ProtoReflect.Descriptor instead.
+func (*PurchaseItemReq) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *PurchaseItemReq) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+// [29단계 추가] 상점 아이템 구매 응답입니다.
+type PurchaseItemRes struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 구매 성공 여부입니다. (잔액 부족, 중복 보유, 미등록 상품 시 false)
+	Success bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	// 결과 안내 또는 거절 사유 문구입니다.
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// 요청된 아이템 ID입니다.
+	ItemId string `protobuf:"bytes,3,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	// 결제에 사용된 재화 종류입니다. ("coins" 또는 "gems")
+	Currency string `protobuf:"bytes,4,opt,name=currency,proto3" json:"currency,omitempty"`
+	// 실제 차감된 금액입니다.
+	PricePaid int64 `protobuf:"varint,5,opt,name=price_paid,json=pricePaid,proto3" json:"price_paid,omitempty"`
+	// DB 에 영구 반영된 최신 유저 프로필(차감된 재화 + 추가된 해금 목록)입니다.
+	Profile *UserProfile `protobuf:"bytes,6,opt,name=profile,proto3" json:"profile,omitempty"`
+	// 이미 보유 중인 상품이라 중복 구매가 차단되었는지 여부입니다.
+	AlreadyOwned  bool `protobuf:"varint,7,opt,name=already_owned,json=alreadyOwned,proto3" json:"already_owned,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PurchaseItemRes) Reset() {
+	*x = PurchaseItemRes{}
+	mi := &file_protocol_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PurchaseItemRes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PurchaseItemRes) ProtoMessage() {}
+
+func (x *PurchaseItemRes) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PurchaseItemRes.ProtoReflect.Descriptor instead.
+func (*PurchaseItemRes) Descriptor() ([]byte, []int) {
+	return file_protocol_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *PurchaseItemRes) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *PurchaseItemRes) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *PurchaseItemRes) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *PurchaseItemRes) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+func (x *PurchaseItemRes) GetPricePaid() int64 {
+	if x != nil {
+		return x.PricePaid
+	}
+	return 0
+}
+
+func (x *PurchaseItemRes) GetProfile() *UserProfile {
+	if x != nil {
+		return x.Profile
+	}
+	return nil
+}
+
+func (x *PurchaseItemRes) GetAlreadyOwned() bool {
+	if x != nil {
+		return x.AlreadyOwned
+	}
+	return false
+}
+
 // [서버 패킷 포장지] 서버 -> 유니티로 가는 모든 패킷은 이 포장지에 담깁니다.
 // oneof = "아래 중 딱 하나만 들어 있다"는 뜻입니다. 유니티는 무엇이 들어 있는지 보고 처리합니다.
 type ServerMessage struct {
@@ -2236,7 +2383,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_protocol_proto_msgTypes[29]
+	mi := &file_protocol_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2248,7 +2395,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_proto_msgTypes[29]
+	mi := &file_protocol_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2261,7 +2408,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_protocol_proto_rawDescGZIP(), []int{29}
+	return file_protocol_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ServerMessage) GetPayload() isServerMessage_Payload {
@@ -2593,7 +2740,18 @@ const file_protocol_proto_rawDesc = "" +
 	"\fEquipItemRes\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12+\n" +
-	"\aprofile\x18\x03 \x01(\v2\x11.game.UserProfileR\aprofile\"\xf1\x03\n" +
+	"\aprofile\x18\x03 \x01(\v2\x11.game.UserProfileR\aprofile\"*\n" +
+	"\x0fPurchaseItemReq\x12\x17\n" +
+	"\aitem_id\x18\x01 \x01(\tR\x06itemId\"\xeb\x01\n" +
+	"\x0fPurchaseItemRes\x12\x18\n" +
+	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x17\n" +
+	"\aitem_id\x18\x03 \x01(\tR\x06itemId\x12\x1a\n" +
+	"\bcurrency\x18\x04 \x01(\tR\bcurrency\x12\x1d\n" +
+	"\n" +
+	"price_paid\x18\x05 \x01(\x03R\tpricePaid\x12+\n" +
+	"\aprofile\x18\x06 \x01(\v2\x11.game.UserProfileR\aprofile\x12#\n" +
+	"\ralready_owned\x18\a \x01(\bR\falreadyOwned\"\xf1\x03\n" +
 	"\rServerMessage\x120\n" +
 	"\bsnapshot\x18\x01 \x01(\v2\x12.game.RoomSnapshotH\x00R\bsnapshot\x12)\n" +
 	"\x05enter\x18\x02 \x01(\v2\x11.game.PlayerEnterH\x00R\x05enter\x12)\n" +
@@ -2621,7 +2779,7 @@ func file_protocol_proto_rawDescGZIP() []byte {
 	return file_protocol_proto_rawDescData
 }
 
-var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_protocol_proto_goTypes = []any{
 	(*LoginRequest)(nil),       // 0: game.LoginRequest
 	(*UserProfile)(nil),        // 1: game.UserProfile
@@ -2652,7 +2810,9 @@ var file_protocol_proto_goTypes = []any{
 	(*GetLobbyProfileRes)(nil), // 26: game.GetLobbyProfileRes
 	(*EquipItemReq)(nil),       // 27: game.EquipItemReq
 	(*EquipItemRes)(nil),       // 28: game.EquipItemRes
-	(*ServerMessage)(nil),      // 29: game.ServerMessage
+	(*PurchaseItemReq)(nil),    // 29: game.PurchaseItemReq
+	(*PurchaseItemRes)(nil),    // 30: game.PurchaseItemRes
+	(*ServerMessage)(nil),      // 31: game.ServerMessage
 }
 var file_protocol_proto_depIdxs = []int32{
 	1,  // 0: game.LoginResponse.profile:type_name -> game.UserProfile
@@ -2678,20 +2838,21 @@ var file_protocol_proto_depIdxs = []int32{
 	23, // 20: game.GetLobbyProfileRes.recent_matches:type_name -> game.MatchHistoryEntry
 	24, // 21: game.GetLobbyProfileRes.leaderboard:type_name -> game.LeaderboardEntry
 	1,  // 22: game.EquipItemRes.profile:type_name -> game.UserProfile
-	16, // 23: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
-	7,  // 24: game.ServerMessage.enter:type_name -> game.PlayerEnter
-	8,  // 25: game.ServerMessage.leave:type_name -> game.PlayerLeave
-	9,  // 26: game.ServerMessage.correction:type_name -> game.PositionCorrection
-	17, // 27: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
-	18, // 28: game.ServerMessage.collect_gem:type_name -> game.CollectGem
-	19, // 29: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
-	21, // 30: game.ServerMessage.match_end:type_name -> game.MatchEnd
-	22, // 31: game.ServerMessage.match_reward:type_name -> game.MatchRewardResult
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	1,  // 23: game.PurchaseItemRes.profile:type_name -> game.UserProfile
+	16, // 24: game.ServerMessage.snapshot:type_name -> game.RoomSnapshot
+	7,  // 25: game.ServerMessage.enter:type_name -> game.PlayerEnter
+	8,  // 26: game.ServerMessage.leave:type_name -> game.PlayerLeave
+	9,  // 27: game.ServerMessage.correction:type_name -> game.PositionCorrection
+	17, // 28: game.ServerMessage.spawn_gem:type_name -> game.SpawnGem
+	18, // 29: game.ServerMessage.collect_gem:type_name -> game.CollectGem
+	19, // 30: game.ServerMessage.level_up_choices:type_name -> game.LevelUpChoices
+	21, // 31: game.ServerMessage.match_end:type_name -> game.MatchEnd
+	22, // 32: game.ServerMessage.match_reward:type_name -> game.MatchRewardResult
+	33, // [33:33] is the sub-list for method output_type
+	33, // [33:33] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_protocol_proto_init() }
@@ -2704,7 +2865,7 @@ func file_protocol_proto_init() {
 		(*ClientMessage_Attack)(nil),
 		(*ClientMessage_SelectCard)(nil),
 	}
-	file_protocol_proto_msgTypes[29].OneofWrappers = []any{
+	file_protocol_proto_msgTypes[31].OneofWrappers = []any{
 		(*ServerMessage_Snapshot)(nil),
 		(*ServerMessage_Enter)(nil),
 		(*ServerMessage_Leave)(nil),
@@ -2721,7 +2882,7 @@ func file_protocol_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_proto_rawDesc), len(file_protocol_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
